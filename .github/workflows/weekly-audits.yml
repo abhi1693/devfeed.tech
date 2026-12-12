@@ -7,11 +7,12 @@ permissions:
   contents: read
 jobs:
   dependencies:
-    uses: abhi1693/actions/.github/workflows/security.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/security.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     permissions:
       contents: read
       security-events: write
     with:
+      enable-cache: true
       secret-scan: false
       workflow-lint: false
       node-version: "26.12.1"

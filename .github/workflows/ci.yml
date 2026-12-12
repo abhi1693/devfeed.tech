@@ -37,7 +37,7 @@ jobs:
       max-parallel: 4
       matrix:
         shard: [0, 1, 2, 3]
-    uses: abhi1693/actions/.github/workflows/python-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/python-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
       runs-on: ubuntu-24.04-arm
       timeout-minutes: 30
@@ -97,8 +97,9 @@ jobs:
           if-no-files-found: error
   python-loadtest:
     name: Unit / Loadtest workload contracts (ARM64)
-    uses: abhi1693/actions/.github/workflows/python-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/python-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       runs-on: ubuntu-24.04-arm
       timeout-minutes: 10
       python-version: "3.12"
@@ -112,8 +113,9 @@ jobs:
       test-results-path: reports/
       test-results-name: python-loadtest-arm64-${{ github.run_attempt }}
   admin-web:
-    uses: abhi1693/actions/.github/workflows/node-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/node-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       checks: '["generate", "lint", "test", "build"]'
       scripts: '{"generate": "admin:generate", "lint": "admin:lint", "test": "ci:admin-web-test", "build": "admin:build"}'
       timeout-minutes: 20
@@ -137,8 +139,9 @@ jobs:
     name: Unit / Admin UI lint, tests and build
   partner-web:
     name: Unit / Partner portal lint, tests and build
-    uses: abhi1693/actions/.github/workflows/node-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/node-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       checks: '["lint", "test", "build"]'
       scripts: '{"lint": "partner:lint", "test": "ci:partner-test", "build": "partner:build"}'
       timeout-minutes: 20
@@ -156,8 +159,9 @@ jobs:
       test-results-name: partner-test-results-${{ github.run_attempt }}
       project-env: '{"NEXT_TELEMETRY_DISABLED":"1"}'
   user-web:
-    uses: abhi1693/actions/.github/workflows/node-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/node-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       checks: '["lint", "test", "build"]'
       scripts: '{"lint": "web:lint", "test": "ci:user-web-test", "build": "web:build"}'
       timeout-minutes: 15
@@ -177,8 +181,9 @@ jobs:
     name: Unit / User UI lint, tests and build
   extensions:
     name: Unit / Browser extension types, tests and builds
-    uses: abhi1693/actions/.github/workflows/node-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/node-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       checks: '["lint", "test", "build"]'
       scripts: '{"lint": "extension:check", "test": "extension:test", "build": "extension:build:all"}'
       timeout-minutes: 10
@@ -217,7 +222,7 @@ jobs:
       max-parallel: 4
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
-    uses: abhi1693/actions/.github/workflows/python-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/python-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
       runs-on: ubuntu-24.04-arm
       timeout-minutes: 30
@@ -308,7 +313,7 @@ jobs:
           npm ci --ignore-scripts
       - name: Next.js compiler cache
         if: matrix.suite == 'web' || startsWith(matrix.suite, 'partner-')
-        uses: abhi1693/actions/next-build-cache@4bc25a3100cbfbece517ddad161d59d13c029675 # v1.0.5
+        uses: abhi1693/actions/next-build-cache@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
         with:
           app-directory: apps/web
           profile: reader-${{ matrix.suite }}-v1
@@ -449,8 +454,9 @@ jobs:
   admin-browser:
     name: Admin browser tests
     needs: frontend-unit
-    uses: abhi1693/actions/.github/workflows/node-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/node-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       checks: '["test"]'
       scripts: '{"test": "ci:admin-browser"}'
       timeout-minutes: 20
@@ -468,8 +474,9 @@ jobs:
   partner-browser:
     name: Integration / Partner portal browser tests
     needs: frontend-unit
-    uses: abhi1693/actions/.github/workflows/node-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/node-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       checks: '["test"]'
       scripts: '{"test": "ci:partner-browser"}'
       timeout-minutes: 20
@@ -487,8 +494,9 @@ jobs:
   live-browser:
     name: Live API browser tests
     needs: [backend-unit, frontend-unit]
-    uses: abhi1693/actions/.github/workflows/node-ci.yml@bf8cd38aa8456310278ed96bfa83a3132f235df1 # v1.0.4
+    uses: abhi1693/actions/.github/workflows/node-ci.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       checks: '["test"]'
       scripts: '{"test": "ci:live-browser"}'
       timeout-minutes: 20
