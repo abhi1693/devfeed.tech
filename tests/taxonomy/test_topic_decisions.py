@@ -739,3 +739,18 @@ def test_first_party_site_verification_never_rewrites_a_draft_or_searches_again(
         assert verify()["topic"] == baseline
         assert calls == ["verification"]
     assert topic == baseline
+
+
+def test_verifier_and_drafter_share_the_specific_kind_rules_for_developer_tools():
+    from devfeed_core.topic_decisions import KIND_POLICY, draft_prompt, verdict_prompt
+
+    draft = {"name": "pgAdmin", "slug": "pgadmin", "kind": "tool"}
+    for text in (
+        draft_prompt(draft, bundle()),
+        verdict_prompt({"topic": draft}, bundle()),
+    ):
+        assert KIND_POLICY in text
+        plain = " ".join(text.split())
+        assert "tool for developer tools and compilers" in plain
+        assert "Reserve technology for software or computing entities" in plain
+        assert "technology for a particular language/tool/protocol" not in plain

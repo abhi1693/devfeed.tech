@@ -42,6 +42,23 @@ def upgrade():
         "topic_relationship_scans",
         sa.Column("selection_version", sa.Integer(), nullable=False, server_default="0"),
     )
+    # Bulk catalog edits (notably the kind migration) bypassed the ORM event.
+    # Repair just the scheduler's cached identity, never a job or review snapshot.
+    # Existing cursors and in-flight ownership survive. Enabling evidence ranking
+    # starts the new selection pass separately, once per active scan.
+    op.execute("""
+        WITH profiles AS (
+            SELECT t.id, jsonb_build_object(
+                'id', t.id, 'name', t.name, 'slug', t.slug, 'kind', t.kind,
+                'aliases', t.aliases, 'description', t.description, 'website_url', t.website_url
+            ) AS snapshot
+            FROM topics AS t WHERE t.status='active'
+        )
+        UPDATE topic_relationship_scans AS s
+        SET topic_snapshot = p.snapshot
+        FROM profiles AS p
+        WHERE p.id=s.topic_id AND s.topic_snapshot IS DISTINCT FROM p.snapshot
+    """)
     for table in ("topic_relations", "topic_relation_proposals"):
         op.add_column(table, sa.Column("scope", sa.String(300)))
     # Other ranking columns already participate in refresh_topics_revision.

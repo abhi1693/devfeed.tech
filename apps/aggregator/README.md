@@ -84,8 +84,11 @@ admin API and admin interface with that release for the corresponding blocker de
 ## Discovering subjects in articles
 
 Migration `0043` adds `topic_mentions`, `article_subject` proposals, relationship
-scope and a scan selection version. Upgrade the database and all processes before
-enabling these settings. Each switch defaults to `false`.
+scope and a scan selection version. It refreshes stale scheduler profiles without
+changing job history, cursors or in-flight ownership. Later bulk edits that
+bypass normal change events trigger a new scan before more research runs.
+Upgrade the database and all processes before enabling these settings. Each
+switch defaults to `false`.
 
 - `DEVFEED_TOPIC_RETRIEVAL_ENABLED` builds a separate topic index per catalog
   revision. It ranks exact names, aliases, project domains and repositories

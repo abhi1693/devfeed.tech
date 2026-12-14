@@ -191,6 +191,12 @@ def schedule_relationship_coverage(factory: sessionmaker[Session]) -> dict[str, 
             if current_topic.status != "active":
                 scan.finished_at = now
                 continue
+            if scan.topic_snapshot != topic_snapshot(current_topic):
+                # A bulk edit can bypass the ORM event. Such a batch can never
+                # advance the saved cursor. Reset under the same writer lock and
+                # rebuild peer signals next tick before spending on inference.
+                reset_scan(session, current_topic, scan)
+                continue
             # Only older revisions are candidates. If a peer changes or appears
             # behind our cursor, its newer scan takes responsibility for this pair.
             statement = (

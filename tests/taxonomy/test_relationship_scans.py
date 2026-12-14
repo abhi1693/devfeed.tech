@@ -591,6 +591,7 @@ def test_disabled_or_exhausted_automation_does_not_schedule(monkeypatch, ai, res
         "new-scan",
         "completed-batch",
         "no-cursor",
+        "bulk-edit",
     ],
 )
 def test_scheduler_preserves_cursor_and_only_counts_admitted_work(monkeypatch, state):
@@ -599,7 +600,16 @@ def test_scheduler_preserves_cursor_and_only_counts_admitted_work(monkeypatch, s
     value = scan(job_id=None, after_topic_id=THROUGH)
     if state == "no-cursor":
         value.after_topic_id = None
-    topic = SimpleNamespace(id=ID, status="inactive" if state == "inactive" else "active")
+    topic = Topic(
+        id=ID,
+        name="Python",
+        slug="python",
+        kind="language",
+        status="inactive" if state == "inactive" else "active",
+    )
+    value.topic_snapshot = topic_snapshot(topic)
+    if state == "bulk-edit":
+        value.topic_snapshot["kind"] = "technology"
     job = SimpleNamespace(id=uuid.UUID(int=9), input_snapshot={"topic": value.topic_snapshot})
     settings = SimpleNamespace(
         ai_enabled=True,
@@ -648,7 +658,9 @@ def test_scheduler_preserves_cursor_and_only_counts_admitted_work(monkeypatch, s
         "relationship_scans_completed": int(state == "complete"),
     }
     assert value.after_topic_id == (None if state == "no-cursor" else THROUGH)
-    assert reset.call_count == int(state == "new-scan")
+    assert reset.call_count == int(state in {"new-scan", "bulk-edit"})
+    if state == "bulk-edit":
+        reset.assert_called_once_with(session, topic, value)
     if state in {"scheduled", "new-scan", "completed-batch", "no-cursor"}:
         assert value.job_id == job.id
         assert job.input_snapshot["coverage"] == {"generation": 7, "through_topic_id": str(ID)}
@@ -708,7 +720,25 @@ def test_evidence_migration_preserves_existing_edges_and_transactionally_invalid
                 "VALUES (:a, :b, :kind)"
             )
             connection.execute(edge, {"a": left, "b": right, "kind": "depends_on"})
+            # Simulate a legacy bulk edit without the AppSession listener.
+            changed = connection.execute(
+                text("""
+                UPDATE topic_relationship_scans SET
+                topic_snapshot=topic_snapshot || '{"kind":"legacy kind"}'::jsonb,
+                after_topic_id=:peer
+                WHERE topic_id=:topic RETURNING generation
+            """),
+                {"peer": right, "topic": left},
+            ).scalar_one()
             migration.upgrade()
+            repaired = connection.execute(
+                text("""
+                SELECT topic_snapshot,after_topic_id,generation,selection_version
+                FROM topic_relationship_scans WHERE topic_id=:topic
+            """),
+                {"topic": left},
+            ).one()
+            assert repaired == (topic_snapshot(session.get(Topic, left)), right, changed, 0)
             assert connection.execute(
                 text("SELECT topic_id, related_topic_id, relation, scope FROM topic_relations")
             ).one() == (left, right, "depends_on", None)
@@ -760,7 +790,12 @@ def test_ranked_scans_resume_at_evidenced_peers_and_skip_work_without_slots(monk
         selection_version=0 if state == "restart" else candidates.VERSION,
     )
     peer, new = uuid.UUID(int=33), uuid.UUID(int=55)
-    target = SimpleNamespace(id=ID, status="active")
+    target = Topic(id=ID, name="Python", slug="python", kind="language", status="active")
+    focal.topic_snapshot = topic_snapshot(target)
+    server = Topic(id=new, name="Server", slug="server", kind="tool", status="active")
+    other = scan(
+        topic_id=new, topic_snapshot=topic_snapshot(server), selection_version=candidates.VERSION
+    )
     job = SimpleNamespace(id=uuid.uuid4(), input_snapshot={"topic": focal.topic_snapshot})
     settings = configuration(
         ai_enabled=True,
@@ -774,13 +809,11 @@ def test_ranked_scans_resume_at_evidenced_peers_and_skip_work_without_slots(monk
     session.scalar.return_value = int(state == "exhausted")
     session.scalars.side_effect = [
         SimpleNamespace(all=lambda: []),
-        SimpleNamespace(
-            all=lambda: [focal, scan(topic_id=new)] if state == "draining" else [focal]
-        ),
+        SimpleNamespace(all=lambda: [focal, other] if state == "draining" else [focal]),
         [] if state == "no-evidence" else [peer],
         [peer],
     ]
-    session.get.return_value = target
+    session.get.side_effect = lambda _, key: {ID: target, new: server}[key]
     session.execute.side_effect = [
         SimpleNamespace(all=lambda: []),
         [
@@ -814,3 +847,35 @@ def test_ranked_scans_resume_at_evidenced_peers_and_skip_work_without_slots(monk
         assert focal.after_topic_id == (None if state == "restart" else THROUGH)
         assert job.input_snapshot["coverage"]["through_topic_id"] == str(peer)
         assert job.input_hash == snapshot_hash(job.input_snapshot)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("automatic")
+def test_bulk_kind_edit_cannot_repeat_the_same_successful_research_batch(database, monkeypatch):
+    from sqlalchemy import update
+
+    older = add_topic(database, "Ruby")
+    focal = add_topic(database, "Rails")
+    monkeypatch.setenv("DEVFEED_RELATIONSHIP_EVIDENCE_RANKING_ENABLED", "true")
+    get_settings.cache_clear()
+    with database.begin() as session:
+        session.get(Topic, focal).description = "A framework for Ruby applications."
+        session.flush()
+        old_generation = session.get(TopicRelationshipScan, focal).generation
+        session.execute(update(Topic).where(Topic.id == focal).values(kind="framework"))
+    assert coverage.schedule_relationship_coverage(database)["relationship_jobs_scheduled"] == 0
+    with database() as session:
+        value = session.get(TopicRelationshipScan, focal)
+        assert value.generation > old_generation and value.topic_snapshot["kind"] == "framework"
+        assert value.after_topic_id is None and value.job_id is None
+    assert coverage.schedule_relationship_coverage(database)["relationship_jobs_scheduled"] == 1
+    (work,) = jobs(database, "queued")
+    assert work.input_snapshot["coverage"]["through_topic_id"] == str(older)
+    assert work.input_snapshot["topic"]["kind"] == "framework"
+    finish(database, work.id)
+    for _ in range(3):
+        assert coverage.schedule_relationship_coverage(database)["relationship_jobs_scheduled"] == 0
+    with database() as session:
+        value = session.get(TopicRelationshipScan, focal)
+        assert value.finished_at and value.after_topic_id == older
+        assert len(jobs(database)) == 1

@@ -758,7 +758,12 @@ def tables():
         search="Topic",
     )
     yield Table("/v1/tags", 1, {"letter": ["T", "A", "#"]}, search="Tag")
-    yield Table("/v1/topics/{slug}/relations", 2, bindings={"slug": "topic-0"})
+    yield Table(
+        "/v1/topics/{slug}/relations",
+        2,
+        {"include_scoped": ["true", "false"]},
+        bindings={"slug": "topic-0"},
+    )
     yield Table(
         "/v1/feed",
         4,
@@ -821,6 +826,8 @@ def check_filters(spec, values, records, source_enabled):
         if "enabled" in values:
             enabled = row["enabled"] if "enabled" in row else source_enabled[row["id"]]
             assert enabled is (values["enabled"] == "true")
+        if values.get("include_scoped") == "false":
+            assert row["scope"] is None
         if "source_id" in values:
             sources = [s["id"] for s in row["sources"]] if "sources" in row else [row["source_id"]]
             assert values["source_id"] in sources

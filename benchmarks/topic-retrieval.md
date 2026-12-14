@@ -36,11 +36,29 @@ cached input and cannot be read as a bill or a quality guarantee.
 
 An independent catalog replay joined profile references, dedicated sites and
 53,860 pairs with shared coverage in at least two published articles. It selected
-61,030 of 9,899,025 possible pairs. No new subject proposals existed in that
-snapshot. This measures candidate selection only. Research calls also depend on
+61,435 of 9,899,025 possible pairs using the current profiles of 4,450 active
+topics. No new subject proposals existed in that snapshot. This measures candidate selection only. Research calls also depend on
 batch size, prompt length, exclusions, repeated full responses and later edits.
 A failed quote check on an older edge is a review signal. Preserve those records
 until their original sources and identities have been reviewed.
+
+## Topic and relationship checks
+
+A read-only comparison found 1,194 cached profiles that differed from the
+catalog, including 959 unfinished scans. Across 16 sampled topics, 80 successful
+research jobs in a day covered only 16 distinct topic and cursor combinations.
+A stale profile blocked progress even after successful research. Migration
+0043 refreshes the scheduler profiles and preserves historical job evidence.
+Future drift starts a fresh scan before any more research runs.
+
+An isolated Codex 0.177.4 check used Luna for drafts and Sol for independent
+verification with public project sources. The two stages now use the same topic
+kind definitions. pgAdmin and ripgrep passed as tools and Astro as a framework.
+The relationship checks confirmed FastAPI's use of Python and dependencies on
+Pydantic and Starlette, plus Next.js's dependency on React and its conditional
+TypeScript compatibility. The unrelated Chai candidate was omitted. These checks
+used real model calls without writing proposals or links to production. The
+sample is too small to estimate precision or recall across the catalog.
 
 ## Rollout checks
 
