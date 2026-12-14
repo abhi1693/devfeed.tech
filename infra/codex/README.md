@@ -4,8 +4,9 @@ Each backend inference opens a fresh ephemeral Codex thread with a deny-all file
 network tools disabled unless explicitly permitted for research, and no inherited integrations.
 The shipped root setting `thread_unload_delay_secs = 0` releases an inactive thread after its last
 subscriber leaves. Active turns remain loaded until their work ends. This avoids the ordinary
-30-minute idle grace period for one-shot analysis requests; it uses the existing pinned Codex
-0.163.0 capability, independently of the Node 26 runtime update.
+30-minute idle grace period for one-shot analysis requests. The runtime pins Codex CLI
+0.177.4. Check `model/list` against the signed-in account after upgrades, since the available
+models depend on both client version and account access.
 
 The image entrypoint installs `/opt/devfeed/config.toml` in its writable `CODEX_HOME` on each start.
 Keep Fleet CLI overrides consistent with this policy. The production `history.persistence="none"`
@@ -32,8 +33,8 @@ After rollout, observe representative processing for more than 30 minutes. Check
 counts, RSS/working-set trends, OOM counters, liveness/readiness and restart counts together. Immediate
 thread unloading does not promise immediate allocator RSS release or resolve every memory fault.
 
-Pinned implementation: [configuration schema](https://github.com/openai/codex/blob/rust-v0.163.0/codex-rs/core/config.schema.json#L8070)
-and [inactive-thread lifecycle](https://github.com/openai/codex/blob/rust-v0.163.0/codex-rs/app-server/src/request_processors/thread_lifecycle.rs#L59).
+Pinned implementation: [configuration schema](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json#L9663)
+and [inactive-thread lifecycle](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/src/request_processors/thread_lifecycle.rs#L497).
 The [app-server documentation](https://learn.chatgpt.com/docs/app-server#unsubscribe-from-a-loaded-thread)
 describes the default last-subscriber grace period.
 

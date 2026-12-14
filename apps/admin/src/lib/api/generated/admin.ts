@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.3.1
+ * OpenAPI spec version: 0.4.0
  */
 import type {
   AccountInput,
@@ -4505,7 +4505,7 @@ return adminFetch<RelationOut>(getAdminRelationCreateUrl(),
 
 export const getAdminRelationDeleteUrl = (topicId: string,
     relatedTopicId: string,
-    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to',) => {
+    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to' | 'integrates_with' | 'runs_on' | 'maintained_by' | 'developed_by' | 'extends' | 'plugin_for' | 'compatible_with' | 'forked_from' | 'successor_of' | 'alternative_to',) => {
 
 
 
@@ -4518,7 +4518,7 @@ export const getAdminRelationDeleteUrl = (topicId: string,
  */
 export const adminRelationDelete = async (topicId: string,
     relatedTopicId: string,
-    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to', options?: Parameters<typeof adminFetch>[1]): Promise<void> => {
+    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to' | 'integrates_with' | 'runs_on' | 'maintained_by' | 'developed_by' | 'extends' | 'plugin_for' | 'compatible_with' | 'forked_from' | 'successor_of' | 'alternative_to', options?: Parameters<typeof adminFetch>[1]): Promise<void> => {
 
   return adminFetch<void>(getAdminRelationDeleteUrl(topicId,relatedTopicId,relation),
   {
@@ -4533,7 +4533,7 @@ export const adminRelationDelete = async (topicId: string,
 
 export const getAdminRelationGetUrl = (topicId: string,
     relatedTopicId: string,
-    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to',) => {
+    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to' | 'integrates_with' | 'runs_on' | 'maintained_by' | 'developed_by' | 'extends' | 'plugin_for' | 'compatible_with' | 'forked_from' | 'successor_of' | 'alternative_to',) => {
 
 
 
@@ -4546,7 +4546,7 @@ export const getAdminRelationGetUrl = (topicId: string,
  */
 export const adminRelationGet = async (topicId: string,
     relatedTopicId: string,
-    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to', options?: Parameters<typeof adminFetch>[1]): Promise<RelationOut> => {
+    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to' | 'integrates_with' | 'runs_on' | 'maintained_by' | 'developed_by' | 'extends' | 'plugin_for' | 'compatible_with' | 'forked_from' | 'successor_of' | 'alternative_to', options?: Parameters<typeof adminFetch>[1]): Promise<RelationOut> => {
 
   return adminFetch<RelationOut>(getAdminRelationGetUrl(topicId,relatedTopicId,relation),
   {
@@ -4561,7 +4561,7 @@ export const adminRelationGet = async (topicId: string,
 
 export const getAdminRelationUpdateUrl = (topicId: string,
     relatedTopicId: string,
-    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to',) => {
+    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to' | 'integrates_with' | 'runs_on' | 'maintained_by' | 'developed_by' | 'extends' | 'plugin_for' | 'compatible_with' | 'forked_from' | 'successor_of' | 'alternative_to',) => {
 
 
 
@@ -4574,7 +4574,7 @@ export const getAdminRelationUpdateUrl = (topicId: string,
  */
 export const adminRelationUpdate = async (topicId: string,
     relatedTopicId: string,
-    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to',
+    relation: 'uses_language' | 'depends_on' | 'implements' | 'part_of' | 'related_to' | 'integrates_with' | 'runs_on' | 'maintained_by' | 'developed_by' | 'extends' | 'plugin_for' | 'compatible_with' | 'forked_from' | 'successor_of' | 'alternative_to',
     relationWrite: RelationWrite, options?: Parameters<typeof adminFetch>[1]): Promise<RelationOut> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {

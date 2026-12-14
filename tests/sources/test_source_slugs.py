@@ -122,12 +122,17 @@ def test_existing_sources_backfill_preserves_article_links_and_reindexes(migrati
     from devfeed_core.db import get_engine
     from devfeed_core.models import ArticleOrigin, SearchEvent
     from sqlalchemy import func, select
+    from sqlalchemy.orm import sessionmaker
 
-    identifier, *_ = seed(database)
+    # The starting database is at 0038. Its SQL triggers must run, but current
+    # AppSession hooks write relationship scan fields introduced in 0043.
+    historical = sessionmaker(bind=database.kw["bind"], expire_on_commit=False)
+    identifier, *_ = seed(historical)
     with database.begin() as session:
         session.add(Source(**values("Kubernetes Journal")))
         before = session.execute(select(Source.id, Source.name)).all()
         origins = session.scalar(select(func.count()).select_from(ArticleOrigin))
+        assert origins == 3
         session.query(SearchEvent).delete()
     # Exercise the custom data backfill against populated, pre-slug tables.
     config = Config("alembic.ini")

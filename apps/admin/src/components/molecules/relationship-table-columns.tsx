@@ -15,6 +15,16 @@ const incomingRelations: Record<string, string> = {
   depends_on: "Required by",
   implements: "Implemented by",
   part_of: "Contains",
+  integrates_with: "Integration provided by",
+  runs_on: "Hosts",
+  maintained_by: "Maintains",
+  developed_by: "Develops",
+  extends: "Extended by",
+  plugin_for: "Has plugin",
+  compatible_with: "Compatible with",
+  forked_from: "Forked into",
+  successor_of: "Predecessor of",
+  alternative_to: "Alternative to",
   related_to: "Related to",
 };
 
@@ -58,6 +68,9 @@ export function relationshipTableColumns(
             <span>
               {incoming ? incomingRelations[String(row.relation)] : humanize(String(row.relation))}
             </span>
+            {typeof row.scope === "string" && row.scope && (
+              <p className="mt-1 text-xs font-medium">Applies to {row.scope}</p>
+            )}
             {proposal && (
               <p className="mt-1 text-xs text-muted-foreground">{proposal.explanation}</p>
             )}
@@ -73,6 +86,11 @@ export function relationshipTableColumns(
       cell: ({ row: { original: row } }) => (
         <div className="max-w-48 space-y-1 whitespace-normal [overflow-wrap:anywhere]">
           <StatusBadge value={row.status || "approved"} />
+          {relationshipProposal(row)?.review_note && (
+            <p className="text-xs text-muted-foreground">
+              {relationshipProposal(row)?.review_note}
+            </p>
+          )}
           {relationshipProposal(row)?.approval_blocker && (
             <p className="text-xs text-muted-foreground">
               {relationshipProposal(row)?.approval_blocker}

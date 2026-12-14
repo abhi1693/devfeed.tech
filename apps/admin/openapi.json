@@ -12865,10 +12865,31 @@
               "depends_on",
               "implements",
               "part_of",
-              "related_to"
+              "related_to",
+              "integrates_with",
+              "runs_on",
+              "maintained_by",
+              "developed_by",
+              "extends",
+              "plugin_for",
+              "compatible_with",
+              "forked_from",
+              "successor_of",
+              "alternative_to"
             ],
             "title": "Relation",
             "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
           },
           "topic_id": {
             "format": "uuid",
@@ -12911,10 +12932,33 @@
               "depends_on",
               "implements",
               "part_of",
-              "related_to"
+              "related_to",
+              "integrates_with",
+              "runs_on",
+              "maintained_by",
+              "developed_by",
+              "extends",
+              "plugin_for",
+              "compatible_with",
+              "forked_from",
+              "successor_of",
+              "alternative_to"
             ],
             "title": "Relation",
             "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
           },
           "topic_id": {
             "format": "uuid",
@@ -12987,10 +13031,31 @@
               "depends_on",
               "implements",
               "part_of",
-              "related_to"
+              "related_to",
+              "integrates_with",
+              "runs_on",
+              "maintained_by",
+              "developed_by",
+              "extends",
+              "plugin_for",
+              "compatible_with",
+              "forked_from",
+              "successor_of",
+              "alternative_to"
             ],
             "title": "Relation",
             "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
           },
           "status": {
             "enum": [
@@ -13105,7 +13170,17 @@
               "depends_on",
               "implements",
               "part_of",
-              "related_to"
+              "related_to",
+              "integrates_with",
+              "runs_on",
+              "maintained_by",
+              "developed_by",
+              "extends",
+              "plugin_for",
+              "compatible_with",
+              "forked_from",
+              "successor_of",
+              "alternative_to"
             ],
             "title": "Relation",
             "type": "string"
@@ -13147,6 +13222,19 @@
             ],
             "title": "Reviewed By"
           },
+          "scope": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
           "status": {
             "enum": [
               "pending",
@@ -13170,6 +13258,7 @@
           "topic_id",
           "related_topic_id",
           "relation",
+          "scope",
           "explanation",
           "evidence_url",
           "evidence_title",
@@ -16424,7 +16513,8 @@
             "enum": [
               "import",
               "article_enrichment",
-              "ai_analysis"
+              "ai_analysis",
+              "article_subject"
             ],
             "title": "Origin",
             "type": "string"
@@ -17336,7 +17426,7 @@
   "info": {
     "description": "Private administration API. OIDC sessions and CSRF protection required.",
     "title": "DevFeed Admin API",
-    "version": "0.3.1"
+    "version": "0.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -30677,7 +30767,17 @@
                 "depends_on",
                 "implements",
                 "part_of",
-                "related_to"
+                "related_to",
+                "integrates_with",
+                "runs_on",
+                "maintained_by",
+                "developed_by",
+                "extends",
+                "plugin_for",
+                "compatible_with",
+                "forked_from",
+                "successor_of",
+                "alternative_to"
               ],
               "title": "Relation",
               "type": "string"
@@ -30767,7 +30867,17 @@
                 "depends_on",
                 "implements",
                 "part_of",
-                "related_to"
+                "related_to",
+                "integrates_with",
+                "runs_on",
+                "maintained_by",
+                "developed_by",
+                "extends",
+                "plugin_for",
+                "compatible_with",
+                "forked_from",
+                "successor_of",
+                "alternative_to"
               ],
               "title": "Relation",
               "type": "string"
@@ -30864,7 +30974,17 @@
                 "depends_on",
                 "implements",
                 "part_of",
-                "related_to"
+                "related_to",
+                "integrates_with",
+                "runs_on",
+                "maintained_by",
+                "developed_by",
+                "extends",
+                "plugin_for",
+                "compatible_with",
+                "forked_from",
+                "successor_of",
+                "alternative_to"
               ],
               "title": "Relation",
               "type": "string"
@@ -36971,7 +37091,17 @@
               "depends_on",
               "implements",
               "part_of",
-              "related_to"
+              "related_to",
+              "integrates_with",
+              "runs_on",
+              "maintained_by",
+              "developed_by",
+              "extends",
+              "plugin_for",
+              "compatible_with",
+              "forked_from",
+              "successor_of",
+              "alternative_to"
             ],
             "title": "Relation",
             "type": "string"
@@ -37027,7 +37157,17 @@
               "depends_on",
               "implements",
               "part_of",
-              "related_to"
+              "related_to",
+              "integrates_with",
+              "runs_on",
+              "maintained_by",
+              "developed_by",
+              "extends",
+              "plugin_for",
+              "compatible_with",
+              "forked_from",
+              "successor_of",
+              "alternative_to"
             ],
             "title": "Relation",
             "type": "string"
@@ -37072,7 +37212,17 @@
               "depends_on",
               "implements",
               "part_of",
-              "related_to"
+              "related_to",
+              "integrates_with",
+              "runs_on",
+              "maintained_by",
+              "developed_by",
+              "extends",
+              "plugin_for",
+              "compatible_with",
+              "forked_from",
+              "successor_of",
+              "alternative_to"
             ],
             "title": "Relation",
             "type": "string"

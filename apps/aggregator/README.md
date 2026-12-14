@@ -81,6 +81,91 @@ Missing content and uncertain classifications remain reviewable. Roll out the ar
 before the scheduler so recovery runs use the corrected extractor and validator. Update the
 admin API and admin interface with that release for the corresponding blocker descriptions.
 
+## Discovering subjects in articles
+
+Migration `0043` adds `topic_mentions`, `article_subject` proposals, relationship
+scope and a scan selection version. It refreshes stale scheduler profiles without
+changing job history, cursors or in-flight ownership. Later bulk edits that
+bypass normal change events trigger a new scan before more research runs.
+Upgrade the database and all processes before enabling these settings. Each
+switch defaults to `false`.
+
+- `DEVFEED_TOPIC_RETRIEVAL_ENABLED` builds a separate topic index per catalog
+  revision. It ranks exact names, aliases, project domains and repositories
+  alongside BM25 description matches. A directly linked topic needs its own
+  textual evidence. Only unqualified typed links contribute. A request can add
+  up to 20 candidates to the existing topic list, subject to its own byte limit.
+  Tag retrieval retains its existing limit. The model returns local IDs for
+  candidates and publisher passages. The worker saves canonical IDs and quotes.
+- `DEVFEED_TOPIC_SUBJECT_DISCOVERY_ENABLED` lets the topic specialist suggest
+  up to three missing named subjects, including when a broader topic already
+  fits. When a named subject is missing, a supporting topic retains its role.
+  Publication requires an explicit primary match in that case. In full mode,
+  each suggestion must match a publisher passage. A name in
+  the title or current mentions from two publisher hosts can open a proposal.
+  The identity check includes aliases and inactive topics. Previous proposals
+  suppress duplicate attempts. `DEVFEED_ARTICLE_TOPIC_PROPOSALS_ENABLED`
+  separately controls legacy proposals. No tag is required or created here.
+- `DEVFEED_RELATIONSHIP_EVIDENCE_RANKING_ENABLED` selects peers to research
+  from named references in topic descriptions, shared project sites, or two
+  published articles with substantive coverage and at least one primary role.
+  A newly approved subject can also use the primary topic of a published
+  discovery article. These signals never establish a relationship. Each scan
+  restarts once under this selection version. Manual pair research stays available.
+
+Use bounded topic decisions for discovery. Article excerpts help disambiguate
+namesakes. Independent verification checks the exact identity, developer
+relevance and proposed fields against fetched primary sources. Aliases need
+their own verbatim evidence. A candidate official website must match a fetched
+page. For an existing minimally described primary topic, a matching project
+domain can open a website-only review. That review preserves the draft, disallows
+a redirect to a different site and never guesses a replacement URL.
+
+With retrieval enabled, half a scheduler batch is available for first checks.
+Older unchanged insufficient results back off for six hours after the initial
+wait. Eligible unmatched results from the previous topic specialist get a
+discovery pass. A newly approved subject wakes pending articles that mentioned
+it. A durable grouped scan also handles matching older articles. Admission and
+publication still check source eligibility, content, editorial state and current
+catalog candidates. Reusable steps must match their own input and prompt.
+
+Disable the switches to pause discovery and resume the earlier scheduling policy.
+Keep schema `0043` while any article-subject proposals, mentions, new relationship
+types or scoped links exist. Downgrade refuses to discard those records. Preserve
+the verified release for rollback of configuration changes.
+
+### Relationship review and consumer behavior
+
+A proposal carries its evidence URL, a source quote and optional `scope`. A platform,
+version, build or plugin requirement belongs in that field. Automatic review checks
+that a quote identifies both distinct endpoints or identifies one on the other
+project's registered site. A separate decision verifies the precise relationship,
+direction and qualification. A missing source or inconclusive check leaves a
+review note. Only a current negative verdict with verified evidence can lead to
+automatic rejection under the new policy.
+
+The graph stores a single claim per pair and relation. `compatible_with`,
+`alternative_to` and `related_to` are symmetric. The public
+`GET /v1/topics/{slug}/relations` omits conditional links by default. Include
+`include_scoped=true` and display the supplied qualification to show those links.
+General recommendations and partner matching skip conditional links. Existing
+links remain in place. New evidence checks apply to incoming proposals.
+
+### Model selection
+
+In tiered routing, `DEVFEED_AI_FAST_MODEL` handles article analysis and topic
+drafts at low effort. `DEVFEED_AI_RESEARCH_MODEL` handles research at medium
+effort. `DEVFEED_AI_VERIFICATION_MODEL` optionally routes independent checks
+to a separate model. `DEVFEED_AI_ARTICLE_RETRY_MODEL` optionally handles the
+first article quality retry. A further validation failure can use
+`DEVFEED_AI_ESCALATION_MODEL` within the existing attempt limit. Transport
+errors and provider capacity pauses do not authorize a higher tier. Omit both
+overrides to retain the original routing. Confirm model availability with the
+configured Codex account before changing these settings.
+
+The [retrieval replay](../../benchmarks/topic-retrieval.md) records the local
+baseline, economic assumptions and checks to repeat after rollout.
+
 ## Analysis payload retention
 
 The scheduler maintains one durable sweep per article/topic analysis history. Ordinary

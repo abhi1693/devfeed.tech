@@ -22,7 +22,7 @@ EXPECTED = {
     "/v1/tags/{slug}": ("tag", 1, "metadata"),
     "/v1/topics": ("topics", 1, "metadata"),
     "/v1/topics/{slug}": ("topic", 1, "metadata"),
-    "/v1/topics/{slug}/relations": ("topic-relations", 1, "metadata"),
+    "/v1/topics/{slug}/relations": ("topic-relations", 2, "metadata"),
 }
 
 

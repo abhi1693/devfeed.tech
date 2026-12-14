@@ -297,10 +297,11 @@ def interests(session: Session, user_id: uuid.UUID) -> list[InterestData]:
         relations = session.execute(
             select(TopicRelation.topic_id, other, TopicRelation.relation)
             .where(
+                TopicRelation.scope.is_(None),
                 or_(
                     TopicRelation.topic_id.in_(seeds),
                     (TopicRelation.relation == "related_to") & other.in_(seeds),
-                )
+                ),
             )
             .order_by(TopicRelation.topic_id, other, TopicRelation.relation)
             .limit(4000)

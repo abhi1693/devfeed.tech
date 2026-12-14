@@ -435,6 +435,11 @@ def test_elapsed_crawl_budget_preserves_already_verified_feeds_and_stops_fallbac
             raise FeedError("No robots document", reason="http_error", status=404)
         return FetchResult(200, feed, url, content_type="application/rss+xml")
 
+    from devfeed_core.models import utcnow
+
+    # The shared feed fixture is relative to the live date. Keep the fake
+    # monotonic timer for the crawl budget, but assess publication dates today.
+    monkeypatch.setattr(crawler, "utcnow", utcnow)
     monkeypatch.setattr(crawler, "_fetch", fetch)
     inspect = crawler.feed_evidence
 

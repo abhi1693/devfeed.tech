@@ -22,7 +22,8 @@ from devfeed_core.analysis import (
     validate_evidence,
 )
 from devfeed_core.article_quality import identifying_title, readable_presentation
-from devfeed_core.config import Product
+from devfeed_core.article_subjects import Subject, grounded_subjects, publisher_passages
+from devfeed_core.config import Product, get_settings
 from devfeed_core.inference_validation import CODES, InferenceValidationError
 from devfeed_core.json_types import JsonRecord, JsonValue
 from devfeed_core.schemas import ContentFormat, ContentType, InputModel, Language
@@ -55,6 +56,10 @@ class ContentFormatResult(StepResult):
 
 class TopicsResult(StepResult):
     topics: list[TopicSelection] = Field(max_length=12)
+
+
+class DiscoveryResult(TopicsResult):
+    subjects: list[Subject] = Field(max_length=3)
 
 
 class TagsResult(StepResult):
@@ -227,7 +232,25 @@ def _source_context(
     return bounded_analysis_source(result)
 
 
+DISCOVERY_VERSION = "article-topics-discovery-v1"
+
+
 def article_step_spec(name: str, product: Product) -> ArticleStepSpec:
+    if name == "topics" and get_settings().topic_subject_discovery_enabled:
+        return ArticleStepSpec(
+            DiscoveryResult,
+            DISCOVERY_VERSION,
+            STEP_SPECS["topics"].instruction.replace(
+                "never create/propose identities.", "never invent catalog IDs."
+            )
+            + " Separately, in subjects list at most three named developer projects, products, "
+            "libraries, protocols or platforms central to this article but absent from the "
+            "catalog. This applies even if a broader topic fits or no topic fits. Copy each "
+            "name exactly from the article and give a verbatim source passage containing it. "
+            "Omit categories, labels, version numbers, release names, individual advisories, "
+            "people, publishers and incidental mentions. Return [] if none. A suggestion alone "
+            "cannot be used in topics or turn insufficient evidence into a ready classification.",
+        )
     if name == "developer_relevance" and product == "hardwaredaily":
         return ArticleStepSpec(
             RelevanceResult,
@@ -270,17 +293,59 @@ def prepare_article_step(
         context = {"source": _source_context(snapshot, name, excerpt=limits.get(name))}
         if name in {"topics", "tags"}:
             context["catalog"] = {name: taxonomy.get(name, [])}
+    digest = snapshot_hash(
+        {"step": name, "prompt_version": spec.prompt_version, "context": context}
+    )
     schema = spec.model.model_json_schema()
+    instruction = spec.instruction
     if name in {"topics", "tags"}:
         selection, identifier = (
             ("TopicSelection", "topic_id") if name == "topics" else ("LabelSelection", "id")
         )
         ids = [item["id"] for item in taxonomy.get(name, [])]
+        if name == "topics" and get_settings().topic_retrieval_enabled:
+            # Bind the checkpoint to the original UUIDs, even though only the
+            # request-local IDs need to travel in the model prompt and enum.
+            ids = [f"t{i}" for i in range(len(ids))]
+            source, passages = publisher_passages(context["source"])
+            if passages:
+                context["source"] = source
+                schema["$defs"]["ArticlePassage"] = {"type": "string", "enum": list(passages)}
+                for model in ("TopicSelection", "Subject"):
+                    if model in schema["$defs"]:
+                        schema["$defs"][model]["properties"]["evidence"] = {
+                            "$ref": "#/$defs/ArticlePassage"
+                        }
+                instruction = instruction.replace(
+                    "verbatim source evidence", "one supporting passage ID"
+                ).replace("a verbatim source passage", "the ID of a source passage")
+                instruction += (
+                    " In every evidence field, copy the most specific supporting passage ID "
+                    "(p0000 etc.) from the source. Never write a quote, catalog text or topic ID. "
+                    "Do not infer a link from an unrelated passage. Choose a particular named "
+                    "project over a generic term when it is the main subject."
+                )
+            schema["$defs"][selection]["properties"][identifier].pop("format", None)
+            context["catalog"][name] = [
+                {**{k: v for k, v in item.items() if v not in (None, "", [])}, "id": key}
+                for key, item in zip(ids, taxonomy.get(name, []), strict=True)
+            ]
         if ids:
             schema["$defs"][selection]["properties"][identifier]["enum"] = ids
         else:
             schema["properties"][name]["maxItems"] = 0
-    prompt = _UNTRUSTED + spec.instruction + "\n" + json.dumps(context, ensure_ascii=False)
+    prompt = (
+        _UNTRUSTED
+        + instruction
+        + "\n"
+        + json.dumps(
+            context,
+            ensure_ascii=False,
+            separators=(",", ":")
+            if name == "topics" and get_settings().topic_retrieval_enabled
+            else None,
+        )
+    )
     # The client enforces a 250 KB prompt limit. Also account for its separate
     # output schema and leave room for bounded retry feedback before inference.
     if len(prompt.encode()) + len(json.dumps(schema, ensure_ascii=False).encode()) > (
@@ -289,9 +354,6 @@ def prepare_article_step(
         raise InferenceValidationError(
             "analysis_input_too_large", "Specialist prompt and schema exceed the input budget"
         )
-    digest = snapshot_hash(
-        {"step": name, "prompt_version": spec.prompt_version, "context": context}
-    )
     return prompt, schema, digest
 
 
@@ -302,8 +364,40 @@ def validate_article_step(
     taxonomy: AnalysisCatalog,
     outputs: Mapping[str, JsonRecord],
 ) -> JsonRecord:
-    value = STEP_SPECS[name].model.model_validate(output)
+    if (
+        name == "topics"
+        and get_settings().topic_retrieval_enabled
+        and isinstance(output.get("topics"), list)
+    ):
+        keys = {f"t{i}": item["id"] for i, item in enumerate(taxonomy.get("topics", []))}
+        _, passages = publisher_passages(_source_context(snapshot, name))
+        # Revalidation also receives canonical checkpoints (real UUID and
+        # quote). Source membership is checked below for both representations.
+        output = dict(output)
+        for field in ("topics", "subjects"):
+            if isinstance(output.get(field), list):
+                output[field] = [
+                    {
+                        **item,
+                        "evidence": passages.get(str(item.get("evidence")), item.get("evidence")),
+                    }
+                    if isinstance(item, dict)
+                    else item
+                    for item in output[field]
+                ]
+        output = {
+            **output,
+            "topics": [
+                {**item, "topic_id": keys.get(str(item.get("topic_id")), item.get("topic_id"))}
+                if isinstance(item, dict)
+                else item
+                for item in output["topics"]
+            ],
+        }
+    value = article_step_spec(name, get_settings().product).model.model_validate(output)
     result = value.model_dump(mode="json")
+    if isinstance(value, DiscoveryResult):
+        result["subjects"] = grounded_subjects(value.subjects, _source_context(snapshot, name))
     if name in {"topics", "tags"}:
         classifications = Classifications(
             developer_relevance="relevant",
@@ -315,10 +409,12 @@ def validate_article_step(
         )
         validate_evidence(classifications, snapshot, taxonomy)
         validate_evidence(classifications, _source_context(snapshot, name), taxonomy)
-        if name == "topics" and not any(
-            item.role in {"primary", "supporting"} for item in classifications.topics
-        ):
-            result["outcome"] = "insufficient_evidence"
+        if name == "topics":
+            # A missing named subject needs review. Selecting a surrounding
+            # technology as supporting evidence cannot fill that gap.
+            roles = {"primary"} if result.get("subjects") else {"primary", "supporting"}
+            if not any(item.role in roles for item in classifications.topics):
+                result["outcome"] = "insufficient_evidence"
     if result["outcome"] != "ready":
         for field in ("ai_title", "title_evidence", "ai_summary", "ai_description"):
             if field in result:
@@ -425,7 +521,11 @@ def assemble_article_analysis(
         if value is None:
             complete = False
             break
-        value = STEP_SPECS[name].model.model_validate(value).model_dump(mode="json")
+        value = (
+            article_step_spec(name, get_settings().product)
+            .model.model_validate(value)
+            .model_dump(mode="json")
+        )
         if name == "topics":
             evaluated_topics = True
         for field in fields:
@@ -452,7 +552,11 @@ def assemble_article_analysis(
     result = AnalysisResult.model_validate(
         {**fields, "outcome": "ready" if complete else "insufficient_evidence", "reasons": reasons}
     )
-    return require_primary_topic(result)[0] if evaluated_topics else result
+    if not evaluated_topics:
+        return result
+    return require_primary_topic(
+        result, allow_supporting_promotion=not outputs["topics"].get("subjects")
+    )[0]
 
 
 def article_step_feedback(name: str, feedback: object) -> str:

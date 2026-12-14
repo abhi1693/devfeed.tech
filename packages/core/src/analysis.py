@@ -43,6 +43,7 @@ from devfeed_core.models import (
     Tag,
     Topic,
     TopicAnalysisJob,
+    TopicRelation,
     utcnow,
 )
 
@@ -57,6 +58,7 @@ from devfeed_core.schemas import (
     ReviewNote,
 )
 from devfeed_core.services import OperationConflict, RecordNotFound
+from devfeed_core.topic_retrieval import TopicIndex
 from devfeed_core.topics import lock_topics
 
 PROMPT_VERSION = "article-analysis-v9-specialist-steps"
@@ -86,6 +88,8 @@ class CatalogItem(CatalogIdentity):
     keywords: list[str]
     description: NotRequired[str | None]
     ai_description: NotRequired[str | None]
+    website_url: NotRequired[str | None]
+    neighbors: NotRequired[list[str]]
 
 
 type AnalysisCatalog = dict[str, list[CatalogItem]]
@@ -297,7 +301,7 @@ def _read_catalog(session: Session) -> AnalysisCatalog:
             model.id
         )
         if model is Topic:
-            statement = statement.where(Topic.status == "active")
+            statement = statement.add_columns(Topic.website_url).where(Topic.status == "active")
         result[name] = [
             cast(
                 CatalogItem,
@@ -313,6 +317,16 @@ def _read_catalog(session: Session) -> AnalysisCatalog:
             )
             for row in session.execute(statement).mappings()
         ]
+    active = {item["id"]: item for item in result["topics"]}
+    for source, target in session.execute(
+        select(TopicRelation.topic_id, TopicRelation.related_topic_id)
+        .where(TopicRelation.relation != "related_to", TopicRelation.scope.is_(None))
+        .order_by(TopicRelation.topic_id, TopicRelation.related_topic_id)
+    ):
+        left, right = str(source), str(target)
+        if left in active and right in active:
+            active[left].setdefault("neighbors", []).append(right)
+            active[right].setdefault("neighbors", []).append(left)
     return result
 
 
@@ -336,7 +350,11 @@ def candidate_evidence(snapshot: Mapping[str, JsonValue]) -> list[tuple[str, int
 def _prompt_catalog_item(item: CatalogItem) -> CatalogItem:
     result = cast(
         CatalogItem,
-        {key: value for key, value in item.items() if key not in {"description", "ai_description"}},
+        {
+            key: value
+            for key, value in item.items()
+            if key not in {"description", "ai_description", "website_url", "neighbors"}
+        },
     )
     # Topic names can denote different subjects. Keep bounded definitions in the
     # actual inference catalog, not only in retrieval's ranking vocabulary.
@@ -529,6 +547,7 @@ class _PreparedCatalog:
 
     def __init__(self, taxonomy: AnalysisCatalog) -> None:
         self.taxonomy = taxonomy
+        self.topic_index: TopicIndex | None = None
         self.entries = [(field, item) for field in ("topics", "tags") for item in taxonomy[field]]
         self.sort_keys = [
             (item["name"].casefold(), item["id"], field) for field, item in self.entries
@@ -540,7 +559,7 @@ class _PreparedCatalog:
         self.prompt_items: OrderedDict[int, tuple[CatalogItem, int]] = OrderedDict()
         self.prompt_bytes = 0
         self.identities: dict[str, dict[str, CatalogItem]] = {}
-        self.results: OrderedDict[tuple[str, int, int], AnalysisCatalog] = OrderedDict()
+        self.results: OrderedDict[tuple[str, int, int, bool], AnalysisCatalog] = OrderedDict()
 
     def current(self, field: str) -> dict[str, CatalogItem]:
         if field not in self.identities:
@@ -623,6 +642,7 @@ def analysis_candidates(
         snapshot_hash(snapshot),
         settings.analysis_max_candidates,
         settings.analysis_fallback_candidates,
+        settings.topic_retrieval_enabled,
     )
     if key in prepared.results:
         return prepared.results[key]
@@ -635,6 +655,8 @@ def analysis_candidates(
     remaining = (
         240_000 - _json_bytes(bounded_analysis_source(snapshot)) - ARTICLE_INPUT_RESERVE_BYTES
     )
+    topic_budget = remaining
+    topic_indices: list[int] = []
     fallback = {"topics": 0, "tags": 0}
     for index in prepared.ranked(scores):
         score = scores[index]
@@ -652,8 +674,24 @@ def analysis_candidates(
         prompt_item, size = prepared.prompt_item(index)
         if size <= remaining:
             result[field].append(prompt_item)
+            if field == "topics":
+                topic_indices.append(index)
             remaining -= size
             fallback[field] += score == 0
+    if settings.topic_retrieval_enabled:
+        if prepared.topic_index is None:
+            prepared.topic_index = TopicIndex(taxonomy["topics"])
+        # The specialists use separate requests. Give topics their own byte
+        # allowance and never evict a legacy hit to make room for an addition.
+        rescue_bytes = topic_budget - sum(prepared.prompt_item(i)[1] for i in topic_indices)
+        result["topics"] = []
+        for i in prepared.topic_index.rank(snapshot, topic_indices):
+            item, size = prepared.prompt_item(i)
+            if i not in topic_indices:
+                if size > rescue_bytes:
+                    continue
+                rescue_bytes -= size
+            result["topics"].append(item)
     prepared.results[key] = result
     if len(prepared.results) > 8:
         prepared.results.popitem(last=False)
@@ -972,6 +1010,26 @@ def request_analysis(
     settings = get_settings()
     wire_format = "specialist-steps-v1"
     if automatic and not force:
+        if settings.topic_retrieval_enabled:
+            prior_success = session.scalar(
+                select(ArticleAnalysisJob)
+                .where(
+                    ArticleAnalysisJob.article_id == identifier,
+                    ordinary_job_condition(ArticleAnalysisJob),
+                )
+                .order_by(ArticleAnalysisJob.created_at.desc(), ArticleAnalysisJob.id.desc())
+                .limit(1)
+            )
+            if (
+                prior_success is not None
+                and prior_success.status == "succeeded"
+                and prior_success.outcome in {"applied", "insufficient_evidence"}
+                and prior_success.input_hash == digest
+                and prior_success.editorial_revision == article.editorial_revision
+                and prior_success.prompt_version == PROMPT_VERSION
+                and analysis_catalog_current(prior_success, current_catalog, snapshot)
+            ):
+                return None
         previous = session.scalars(
             select(ArticleAnalysisJob)
             .where(
@@ -1062,6 +1120,17 @@ def request_analysis(
     )
     session.add(job)
     session.flush()
+    if (
+        automatic
+        and not force
+        and settings.topic_retrieval_enabled
+        and latest is not None
+        and latest.status == "succeeded"
+        and latest.editorial_revision == job.editorial_revision
+    ):
+        from devfeed_core.job_retries import preserve_analysis_steps
+
+        preserve_analysis_steps(latest, job)
     return job
 
 
@@ -1171,7 +1240,11 @@ def apply_analysis(
         # language, content type, or content format, and unrelated content must not
         # receive an AI topic assignment merely because its title matched a catalog
         # entry.
-        topics = _ensure_primary_topic(result.developer_relevance, result.topics)
+        topics = (
+            result.topics
+            if (job.result or {}).get("topic_match_status") == "no_primary_topic"
+            else _ensure_primary_topic(result.developer_relevance, result.topics)
+        )
         if result.developer_relevance == "relevant" and topics:
             lock_topics(session, read=True)
             _replace_topic_assignments(session, article, topics, origin="ai", inferred_only=True)
@@ -1283,7 +1356,9 @@ def _ensure_primary_topic(
     ]
 
 
-def require_primary_topic(result: AnalysisResult) -> tuple[AnalysisResult, str | None]:
+def require_primary_topic(
+    result: AnalysisResult, *, allow_supporting_promotion: bool = True
+) -> tuple[AnalysisResult, str | None]:
     """Do not mark a relevant, ready article classified without a primary topic.
 
     Keep evidence-backed incidental/comparison links for review, but convert the
@@ -1292,7 +1367,11 @@ def require_primary_topic(result: AnalysisResult) -> tuple[AnalysisResult, str |
     """
     if result.developer_relevance != "relevant" or result.page_kind != "article":
         return result, None
-    topics = _ensure_primary_topic(result.developer_relevance, result.topics)
+    topics = (
+        _ensure_primary_topic(result.developer_relevance, result.topics)
+        if allow_supporting_promotion
+        else result.topics
+    )
     if any(topic.role == "primary" for topic in topics):
         return result.model_copy(update={"topics": topics}), None
 

@@ -15,11 +15,23 @@ class Route:
     escalated: bool = False
 
 
-def route_for(settings: Settings, operation: str, *, quality_failure: bool = False) -> Route:
+def route_for(settings: Settings, operation: str, *, quality_failure: int = 0) -> Route:
     if not settings.ai_tiered_routing_enabled:
         return Route(settings.codex_model, None)
     if quality_failure:
+        if (
+            operation == "article_analysis"
+            and quality_failure == 1
+            and settings.ai_article_retry_model
+        ):
+            return Route(settings.ai_article_retry_model, "medium", True)
         return Route(settings.ai_escalation_model, "medium", True)
+    if settings.ai_verification_model and operation in {
+        "research_verification",
+        "relationship_verification",
+        "topic_verification",
+    }:
+        return Route(settings.ai_verification_model, "medium")
     research = operation in {
         "topic_research",
         "topic_discovery",

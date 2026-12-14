@@ -2,6 +2,22 @@
 
 Application releases and Alembic schema revisions are separate identifiers.
 
+## 0.4.0 — 2026-12-14
+
+### Enhancements
+
+- Articles can match a specific project through its name, aliases, documentation, repository and related technologies.
+- DevFeed can discover new topics in published source material and verify their names, aliases and official sites before adding them to the catalog.
+- Editors can review more precise topic relationships, including integrations, plugins, forks and successors, with the source and any platform or version restrictions alongside the decision.
+
+### Fixes
+
+- Newly discovered articles can start processing while older articles wait for evidence. Articles awaiting a topic get another check when the topic is approved.
+- A supporting technology keeps its secondary role while a missing project awaits review.
+- Article processing reuses valid completed steps and avoids repeating work for unrelated catalog changes.
+- Relationship research moves on after checking a topic, even when a bulk catalog edit changed its details.
+- Relationship reviews distinguish unavailable evidence from a source that contradicts a proposed link.
+
 ## 0.3.1 — 2026-11-28
 
 ### Enhancements

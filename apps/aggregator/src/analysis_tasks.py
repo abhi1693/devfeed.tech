@@ -26,7 +26,6 @@ from devfeed_core.analysis import (
     catalog,
     fail_analysis,
     refresh_superseded_analysis,
-    require_primary_topic,
     reuse_candidates,
     snapshot_hash,
     source_snapshot,
@@ -244,7 +243,7 @@ class AnalysisClient(Protocol):
     job_id: uuid.UUID | str | None
     attempt: int | None
     reason: str | None
-    quality_failure: bool
+    quality_failure: int
 
     def complete(self, prompt: str, schema: JsonRecord) -> JsonRecord: ...
 
@@ -288,7 +287,34 @@ class ArticleAnalysisService:
                     "ai_tiered_routing_enabled",
                     "ai_fast_model",
                     "ai_escalation_model",
+                    "ai_article_retry_model",
                 )
+            }
+        )
+
+    def checkpoint_route_current(self, step: JsonRecord, reason: str) -> bool:
+        if (
+            step.get("model") == self.settings.codex_model
+            and step.get("routing_binding") == self.routing_binding()
+        ):
+            return True
+        # Existing v1 checkpoints recorded the default as "model" even on
+        # successful first-tier calls. During the one-time unmatched replay,
+        # accept only that provable binding and the same actual first-tier model.
+        if (
+            reason != "topic_discovery"
+            or not self.settings.ai_tiered_routing_enabled
+            or step.get("attempts") != 1
+            or step.get("resolved_model") != self.settings.ai_fast_model
+            or not step.get("model")
+        ):
+            return False
+        return step.get("routing_binding") == snapshot_hash(
+            {
+                "codex_model": step["model"],
+                "ai_tiered_routing_enabled": True,
+                "ai_fast_model": self.settings.ai_fast_model,
+                "ai_escalation_model": step["model"],
             }
         )
 
@@ -395,8 +421,7 @@ class ArticleAnalysisService:
                 and cached.get("input_hash") == digest
                 and cached.get("prompt_version")
                 == article_step_spec(name, self.settings.product).prompt_version
-                and cached.get("model") == self.settings.codex_model
-                and cached.get("routing_binding") == self.routing_binding()
+                and self.checkpoint_route_current(cached, prepared.reason)
             ):
                 try:
                     output = self.validate_step(
@@ -415,7 +440,9 @@ class ArticleAnalysisService:
             client.operation = "article_analysis"
             client.job_id, client.attempt = context.identifier, attempt.number
             client.reason = f"{prepared.reason}:{name}"
-            client.quality_failure = bool(step.get("validation_feedback"))
+            client.quality_failure = step.get(
+                "quality_failures", int(bool(step.get("validation_feedback")))
+            )
             try:
                 attempt.output = client.complete(
                     prompt + article_step_feedback(name, step.get("validation_feedback")), schema
@@ -434,13 +461,11 @@ class ArticleAnalysisService:
             outputs[name] = output
             attempt.step = None
         result = assemble_article_analysis(context.snapshot, outputs)
-        result, topic_match_status = (
-            require_primary_topic(result) if "topics" in outputs else (result, None)
-        )
-        if outputs.get("topics", {}).get("outcome") == "insufficient_evidence" and not any(
-            item.role == "primary" for item in result.topics
-        ):
-            topic_match_status = "no_topic_match"
+        # Assembly already enforces the primary topic requirement. Repeating
+        # the fallback here would override an explicit missing-subject gap.
+        topic_match_status = None
+        if "topics" in outputs and not any(item.role == "primary" for item in result.topics):
+            topic_match_status = "no_primary_topic" if result.topics else "no_topic_match"
         validate_english_ai_prose(result.ai_summary, result.ai_description)
         validate_evidence(result, context.snapshot, prepared.taxonomy)
         return result, topic_match_status
@@ -630,7 +655,38 @@ class ArticleAnalysisService:
         current_catalog: AnalysisCatalog,
         prepared_snapshot: SourceSnapshot | None,
     ) -> None:
-        lock_topics(session, read=True)
+        subjects = []
+        hint = None
+        if (
+            get_settings().topic_subject_discovery_enabled
+            and get_settings().full_automation
+            and result.developer_relevance == "relevant"
+            and result.page_kind == "article"
+        ):
+            from devfeed_core.article_subjects import Subject, grounded_subjects
+
+            suggestions = ((job.steps.get("topics") or {}).get("output") or {}).get("subjects", [])
+            subjects = grounded_subjects(
+                (Subject.model_validate(item) for item in suggestions), context.snapshot
+            )
+            if get_settings().ai_bounded_topics_enabled:
+                from devfeed_core.article_subjects import site_hint
+
+                hint = site_hint(
+                    article.canonical_url,
+                    (job.catalog_snapshot or {}).get("topics", []),
+                    {
+                        str(selection.topic_id)
+                        for selection in result.topics
+                        if selection.role == "primary"
+                    },
+                )
+        if subjects or hint:
+            from devfeed_core.article_automation import lock_article_catalog
+
+            lock_article_catalog(session)
+        else:
+            lock_topics(session, read=True)
         if source_snapshot(
             article, session.get(ArticleContent, context.article_id)
         ) != prepared_snapshot or not snapshot_current(
@@ -643,6 +699,18 @@ class ArticleAnalysisService:
             validate_evidence(result, context.snapshot, current_catalog)
             apply_analysis(session, article, job, result)
             if job.outcome in {"applied", "insufficient_evidence"}:
+                if subjects:
+                    from devfeed_core.article_subjects import record_subjects
+
+                    created = record_subjects(session, article, job, subjects)
+                    job.result = {**job.result, "subject_proposals": created}
+                if hint and job.outcome == "applied":
+                    from devfeed_core.article_subjects import propose_site
+
+                    job.result = {
+                        **job.result,
+                        "site_proposed": propose_site(session, hint, article),
+                    }
                 apply_publication_policy(session, article, job, taxonomy=current_catalog)
         refresh_superseded_analysis(session, article, job, taxonomy=current_catalog)
 
@@ -703,8 +771,19 @@ class ArticleAnalysisService:
             digest = snapshot_hash(attempt.output)
             repeated = step.get("invalid_output_hash") == digest
             step["invalid_output_hash"] = digest
-        if feedback:
+        if feedback and reason not in CAPACITY_ERRORS:
             step["validation_feedback"] = feedback
+            step["quality_failures"] = step.get("quality_failures", 0) + 1
+            # One more distinct route can repair an identical invalid response.
+            # Keep the existing per-specialist attempt limit and capacity handling.
+            if (
+                repeated
+                and step["quality_failures"] == 2
+                and self.settings.ai_tiered_routing_enabled
+                and self.settings.ai_article_retry_model
+                and self.settings.ai_article_retry_model != self.settings.ai_escalation_model
+            ):
+                repeated = False
         if reason in CAPACITY_ERRORS:
             step["capacity_deferrals"] = step.get("capacity_deferrals", 0) + 1
             fail_analysis(job, reason, retry_after=cooldown)

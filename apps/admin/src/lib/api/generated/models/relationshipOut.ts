@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.3.1
+ * OpenAPI spec version: 0.4.0
  */
 import type { RelationshipOutRelation } from './relationshipOutRelation';
 import type { RelationshipOutStatus } from './relationshipOutStatus';
@@ -15,6 +15,7 @@ export interface RelationshipOut {
   related_topic_id: string;
   related_topic_name: string;
   relation: RelationshipOutRelation;
+  scope?: string | null;
   status: RelationshipOutStatus;
   topic_id: string;
   topic_name: string;

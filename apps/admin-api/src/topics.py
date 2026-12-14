@@ -20,6 +20,7 @@ from devfeed_core.services import OperationConflict, RecordNotFound
 from devfeed_core.text_search import text_search, topic_search
 from devfeed_core.topic_deletion import TopicDeleteImpact, delete_topic, deletion_impact
 from devfeed_core.topics import (
+    RelationKind,
     RelationWrite,
     TopicOut,
     TopicWrite,
@@ -38,7 +39,6 @@ from devfeed_admin_api.topic_proposals import actor
 
 router = APIRouter(prefix="/v1/admin", tags=["admin-topics"], dependencies=[Depends(require_admin)])
 logger = logging.getLogger(__name__)
-RelationKind = Literal["uses_language", "depends_on", "implements", "part_of", "related_to"]
 
 
 class AdminTopicWrite(TopicWrite):
@@ -60,6 +60,7 @@ class RelationOut(ORMModel):
     topic_id: uuid.UUID
     related_topic_id: uuid.UUID
     relation: RelationKind
+    scope: str | None = None
     evidence_url: str | None
 
 

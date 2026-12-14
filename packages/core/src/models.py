@@ -297,12 +297,30 @@ class TaxonomyMigrationArchive(Base):
     record: Mapped[JsonRecord] = mapped_column(JSONB)
 
 
+class TopicMention(Base):
+    """A quoted publisher mention. Only reviewed proposals can become topics."""
+
+    __tablename__ = "topic_mentions"
+    slug: Mapped[str] = mapped_column(String(100), primary_key=True)
+    article_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("articles.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    publisher: Mapped[str] = mapped_column(String(255))
+    quote: Mapped[str] = mapped_column(String(500))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class TopicProposal(Base):
     __tablename__ = "topic_proposals"
     __table_args__ = (
         CheckConstraint("status IN ('pending','approved','rejected')"),
         CheckConstraint("action IN ('create','update')"),
-        CheckConstraint("origin IN ('import','article_enrichment','ai_analysis')"),
+        CheckConstraint(
+            "origin IN ('import','article_enrichment','ai_analysis','article_subject')",
+            name="topic_proposals_origin_check",
+        ),
         CheckConstraint(
             "status = 'pending' OR (reviewed_at IS NOT NULL AND reviewed_by IS NOT NULL)"
         ),
@@ -444,6 +462,7 @@ class TopicRelationProposal(Base):
         ForeignKey("topics.id", ondelete="RESTRICT"), index=True
     )
     relation: Mapped[str] = mapped_column(String(50))
+    scope: Mapped[str | None] = mapped_column(String(300))
     explanation: Mapped[str] = mapped_column(String(1000))
     evidence_url: Mapped[str] = mapped_column(String(2048))
     evidence_title: Mapped[str] = mapped_column(String(300))
@@ -958,6 +977,7 @@ class TopicRelation(Base):
         ForeignKey("topics.id", ondelete="CASCADE"), primary_key=True
     )
     relation: Mapped[str] = mapped_column(String(50), primary_key=True)
+    scope: Mapped[str | None] = mapped_column(String(300))
     evidence_url: Mapped[str | None] = mapped_column(String(2048))
 
 
@@ -1142,6 +1162,7 @@ class TopicRelationshipScan(Base):
     """One resumable coverage pass per topic revision, retained while automation is paused."""
 
     __tablename__ = "topic_relationship_scans"
+    selection_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     __table_args__ = (CheckConstraint("failures >= 0"),)
     topic_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("topics.id", ondelete="CASCADE"), primary_key=True

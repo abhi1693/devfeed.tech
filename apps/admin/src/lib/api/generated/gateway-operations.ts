@@ -1,7 +1,7 @@
 /**
  * Generated from the backend OpenAPI gateway contract.
  * Do not edit manually.
- * OpenAPI spec version: 0.3.1
+ * OpenAPI spec version: 0.4.0
  */
 import type { GatewayOperation } from "@devfeed/http/gateway";
 
@@ -2901,7 +2901,23 @@ export const adminGatewayOperations = [
         name: "relation",
         schema: {
           type: "string",
-          enum: ["uses_language", "depends_on", "implements", "part_of", "related_to"],
+          enum: [
+            "uses_language",
+            "depends_on",
+            "implements",
+            "part_of",
+            "related_to",
+            "integrates_with",
+            "runs_on",
+            "maintained_by",
+            "developed_by",
+            "extends",
+            "plugin_for",
+            "compatible_with",
+            "forked_from",
+            "successor_of",
+            "alternative_to",
+          ],
         },
         converter: "str",
       },
@@ -2948,7 +2964,23 @@ export const adminGatewayOperations = [
         name: "relation",
         schema: {
           type: "string",
-          enum: ["uses_language", "depends_on", "implements", "part_of", "related_to"],
+          enum: [
+            "uses_language",
+            "depends_on",
+            "implements",
+            "part_of",
+            "related_to",
+            "integrates_with",
+            "runs_on",
+            "maintained_by",
+            "developed_by",
+            "extends",
+            "plugin_for",
+            "compatible_with",
+            "forked_from",
+            "successor_of",
+            "alternative_to",
+          ],
         },
         converter: "str",
       },
@@ -2984,7 +3016,23 @@ export const adminGatewayOperations = [
         name: "relation",
         schema: {
           type: "string",
-          enum: ["uses_language", "depends_on", "implements", "part_of", "related_to"],
+          enum: [
+            "uses_language",
+            "depends_on",
+            "implements",
+            "part_of",
+            "related_to",
+            "integrates_with",
+            "runs_on",
+            "maintained_by",
+            "developed_by",
+            "extends",
+            "plugin_for",
+            "compatible_with",
+            "forked_from",
+            "successor_of",
+            "alternative_to",
+          ],
         },
         converter: "str",
       },
