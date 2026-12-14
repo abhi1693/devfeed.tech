@@ -9,8 +9,9 @@ permissions:
   contents: read
 jobs:
   images:
-    uses: abhi1693/actions/.github/workflows/container-images.yml@4bc25a3100cbfbece517ddad161d59d13c029675 # v1.0.5
+    uses: abhi1693/actions/.github/workflows/container-images.yml@4f96f7f9f779f7d407e50c49e83bfd8a993487a5 # v1.2.0
     with:
+      enable-cache: true
       manifest: .github/images.json
       publish: ${{ inputs.publish }}
       version-file: pyproject.toml
