@@ -409,10 +409,12 @@ def validate_article_step(
         )
         validate_evidence(classifications, snapshot, taxonomy)
         validate_evidence(classifications, _source_context(snapshot, name), taxonomy)
-        if name == "topics" and not any(
-            item.role in {"primary", "supporting"} for item in classifications.topics
-        ):
-            result["outcome"] = "insufficient_evidence"
+        if name == "topics":
+            # A missing named subject needs review. Selecting a surrounding
+            # technology as supporting evidence cannot fill that gap.
+            roles = {"primary"} if result.get("subjects") else {"primary", "supporting"}
+            if not any(item.role in roles for item in classifications.topics):
+                result["outcome"] = "insufficient_evidence"
     if result["outcome"] != "ready":
         for field in ("ai_title", "title_evidence", "ai_summary", "ai_description"):
             if field in result:
@@ -550,7 +552,11 @@ def assemble_article_analysis(
     result = AnalysisResult.model_validate(
         {**fields, "outcome": "ready" if complete else "insufficient_evidence", "reasons": reasons}
     )
-    return require_primary_topic(result)[0] if evaluated_topics else result
+    if not evaluated_topics:
+        return result
+    return require_primary_topic(
+        result, allow_supporting_promotion=not outputs["topics"].get("subjects")
+    )[0]
 
 
 def article_step_feedback(name: str, feedback: object) -> str:

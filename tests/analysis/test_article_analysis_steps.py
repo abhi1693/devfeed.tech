@@ -372,6 +372,32 @@ def test_hardware_relevance_has_separate_audience_and_checkpoint():
     assert software_hash != hardware_hash
 
 
+@pytest.mark.parametrize(
+    "role,missing,expected,outcome",
+    [
+        ("supporting", True, "supporting", "insufficient_evidence"),
+        ("primary", True, "primary", "ready"),
+        ("supporting", False, "primary", "ready"),
+    ],
+)
+def test_named_subject_gap_prevents_implicit_promotion(
+    monkeypatch, role, missing, expected, outcome
+):
+    from devfeed_core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "topic_subject_discovery_enabled", True)
+    source = {**SOURCE, "title": "Angular routing with Atlas Router"}
+    previous = outputs()
+    value = previous["topics"]
+    value["topics"][0]["role"] = role
+    value["subjects"] = [{"name": "Atlas Router", "evidence": source["title"]}] if missing else []
+    previous["topics"] = validate_article_step("topics", value, source, TAXONOMY, {})
+    assert previous["topics"]["outcome"] == outcome
+    result = assemble_article_analysis(source, previous)
+    assert result.topics[0].role == expected
+    assert result.outcome == outcome
+
+
 def test_topic_discovery_replaces_only_wire_ids_and_requires_the_exact_source(monkeypatch):
     from devfeed_core.config import get_settings
 

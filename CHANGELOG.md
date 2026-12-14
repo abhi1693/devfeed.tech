@@ -13,6 +13,7 @@ Application releases and Alembic schema revisions are separate identifiers.
 ### Fixes
 
 - Newly discovered articles can start processing while older articles wait for evidence. Articles awaiting a topic get another check when the topic is approved.
+- A supporting technology keeps its secondary role while a missing project awaits review.
 - Article processing reuses valid completed steps and avoids repeating work for unrelated catalog changes.
 - Relationship research moves on after checking a topic, even when a bulk catalog edit changed its details.
 - Relationship reviews distinguish unavailable evidence from a source that contradicts a proposed link.

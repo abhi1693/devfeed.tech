@@ -99,7 +99,9 @@ switch defaults to `false`.
   candidates and publisher passages. The worker saves canonical IDs and quotes.
 - `DEVFEED_TOPIC_SUBJECT_DISCOVERY_ENABLED` lets the topic specialist suggest
   up to three missing named subjects, including when a broader topic already
-  fits. In full mode, each suggestion must match a publisher passage. A name in
+  fits. When a named subject is missing, a supporting topic retains its role.
+  Publication requires an explicit primary match in that case. In full mode,
+  each suggestion must match a publisher passage. A name in
   the title or current mentions from two publisher hosts can open a proposal.
   The identity check includes aliases and inactive topics. Previous proposals
   suppress duplicate attempts. `DEVFEED_ARTICLE_TOPIC_PROPOSALS_ENABLED`

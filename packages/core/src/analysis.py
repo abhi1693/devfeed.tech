@@ -1240,7 +1240,11 @@ def apply_analysis(
         # language, content type, or content format, and unrelated content must not
         # receive an AI topic assignment merely because its title matched a catalog
         # entry.
-        topics = _ensure_primary_topic(result.developer_relevance, result.topics)
+        topics = (
+            result.topics
+            if (job.result or {}).get("topic_match_status") == "no_primary_topic"
+            else _ensure_primary_topic(result.developer_relevance, result.topics)
+        )
         if result.developer_relevance == "relevant" and topics:
             lock_topics(session, read=True)
             _replace_topic_assignments(session, article, topics, origin="ai", inferred_only=True)
@@ -1352,7 +1356,9 @@ def _ensure_primary_topic(
     ]
 
 
-def require_primary_topic(result: AnalysisResult) -> tuple[AnalysisResult, str | None]:
+def require_primary_topic(
+    result: AnalysisResult, *, allow_supporting_promotion: bool = True
+) -> tuple[AnalysisResult, str | None]:
     """Do not mark a relevant, ready article classified without a primary topic.
 
     Keep evidence-backed incidental/comparison links for review, but convert the
@@ -1361,7 +1367,11 @@ def require_primary_topic(result: AnalysisResult) -> tuple[AnalysisResult, str |
     """
     if result.developer_relevance != "relevant" or result.page_kind != "article":
         return result, None
-    topics = _ensure_primary_topic(result.developer_relevance, result.topics)
+    topics = (
+        _ensure_primary_topic(result.developer_relevance, result.topics)
+        if allow_supporting_promotion
+        else result.topics
+    )
     if any(topic.role == "primary" for topic in topics):
         return result.model_copy(update={"topics": topics}), None
 

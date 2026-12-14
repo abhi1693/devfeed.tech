@@ -42,6 +42,18 @@ batch size, prompt length, exclusions, repeated full responses and later edits.
 A failed quote check on an older edge is a review signal. Preserve those records
 until their original sources and identities have been reviewed.
 
+## Rechecking unmatched articles
+
+In a separate replay, sort the 77 unmatched cases outside the first sample
+without a CVE or GHSA identifier in the headline by the SHA-256 hash of the
+article ID. Take the first 12. Four returned an explicit primary match and
+nine suggested at least one missing subject. The groups overlap. Two outputs
+that claimed readiness had only supporting matches alongside missing subjects.
+The worker now keeps the suggested identity for review and preserves the
+supporting role without using it as a primary match. The eight explicit primary
+matches and single abstention in the first sample were unchanged. These are
+specialist outputs, before editorial checks, publication or topic approval.
+
 ## Topic and relationship checks
 
 A read-only comparison found 1,194 cached profiles that differed from the

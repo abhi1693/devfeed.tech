@@ -26,7 +26,6 @@ from devfeed_core.analysis import (
     catalog,
     fail_analysis,
     refresh_superseded_analysis,
-    require_primary_topic,
     reuse_candidates,
     snapshot_hash,
     source_snapshot,
@@ -462,13 +461,11 @@ class ArticleAnalysisService:
             outputs[name] = output
             attempt.step = None
         result = assemble_article_analysis(context.snapshot, outputs)
-        result, topic_match_status = (
-            require_primary_topic(result) if "topics" in outputs else (result, None)
-        )
-        if outputs.get("topics", {}).get("outcome") == "insufficient_evidence" and not any(
-            item.role == "primary" for item in result.topics
-        ):
-            topic_match_status = "no_topic_match"
+        # Assembly already enforces the primary topic requirement. Repeating
+        # the fallback here would override an explicit missing-subject gap.
+        topic_match_status = None
+        if "topics" in outputs and not any(item.role == "primary" for item in result.topics):
+            topic_match_status = "no_primary_topic" if result.topics else "no_topic_match"
         validate_english_ai_prose(result.ai_summary, result.ai_description)
         validate_evidence(result, context.snapshot, prepared.taxonomy)
         return result, topic_match_status

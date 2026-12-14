@@ -856,9 +856,12 @@ def test_rejection_requires_current_successful_analysis(database, monkeypatch, s
         assert session.scalar(select(ArticleReview)) is None
 
 
-def test_missing_subject_can_be_verified_and_wake_just_its_articles(database, monkeypatch):
+@pytest.mark.parametrize("with_support", [False, True])
+def test_missing_subject_can_be_verified_and_wake_just_its_articles(
+    database, monkeypatch, with_support
+):
     from devfeed_aggregator import topic_analysis_tasks, topic_decision_tasks
-    from devfeed_core.models import TopicAnalysisJob, TopicMention
+    from devfeed_core.models import ArticleTopic, TopicAnalysisJob, TopicMention
     from devfeed_core.topic_decision_budget import schedule_decisions
 
     from tests.taxonomy.test_topic_decisions import answer, bundle
@@ -872,6 +875,8 @@ def test_missing_subject_can_be_verified_and_wake_just_its_articles(database, mo
     )
     with database.begin() as session:
         _, article, _ = seed(session, topic=False, name="Example")
+        if with_support:
+            session.add(Topic(name="Routing", slug="routing", kind="concept", status="active"))
         extracted(session, article)
         identifier = article.id
         first = analysis.request_analysis(session, identifier).id
@@ -890,7 +895,11 @@ def test_missing_subject_can_be_verified_and_wake_just_its_articles(database, mo
             language="en",
             content_type="tutorial",
             content_format="article",
-            topics=[],
+            topics=[
+                {"topic_id": "t0", "role": "supporting", "relevance": 0.95, "evidence": "p0000"}
+            ]
+            if with_support
+            else [],
             tags=[],
             reasons=[],
             subjects=[{"name": "Example", "evidence": "p0000"}],
@@ -903,9 +912,15 @@ def test_missing_subject_can_be_verified_and_wake_just_its_articles(database, mo
     with database.begin() as session:
         previous = session.get(ArticleAnalysisJob, first)
         assert previous.outcome == "insufficient_evidence", (previous.error, previous.result, steps)
-        assert previous.result["topic_match_status"] == "no_topic_match"
+        assert previous.result["topic_match_status"] == (
+            "no_primary_topic" if with_support else "no_topic_match"
+        )
+        assert "OverviewResult" not in steps
         assert previous.result["subject_proposals"] == 1
-        assert session.scalar(select(Topic)) is None
+        assert session.scalar(select(func.count()).select_from(Topic)) == int(with_support)
+        assert session.scalars(
+            select(ArticleTopic.role).where(ArticleTopic.article_id == identifier)
+        ).all() == (["supporting"] if with_support else [])
         assert session.scalar(select(Tag)) is None
         assert session.scalar(select(TopicMention)).quote == "Example routing"
         proposal = session.scalar(select(TopicProposal))
