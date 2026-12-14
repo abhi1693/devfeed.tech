@@ -606,6 +606,7 @@ def test_scheduler_preserves_cursor_and_only_counts_admitted_work(monkeypatch, s
         auto_research_relationships=True,
         automation_batch_size=10,
         relationship_research_max_pending=2,
+        relationship_evidence_ranking_enabled=False,
         relationship_research_batch_size=5,
     )
     monkeypatch.setattr(coverage, "get_settings", lambda: settings)
@@ -656,3 +657,160 @@ def test_scheduler_preserves_cursor_and_only_counts_admitted_work(monkeypatch, s
         assert value.failures == 1 and value.next_run_at == NOW + timedelta(hours=1)
     else:
         request.assert_not_called()
+
+
+@pytest.mark.usefixtures("automatic")
+@pytest.mark.integration
+def test_evidence_selection_visits_only_older_documented_peers_once(database, monkeypatch):
+    first = add_topic(database, "Ruby")
+    add_topic(database, "Unrelated")
+    focal = add_topic(database, "Rails")
+    with database.begin() as session:
+        session.get(Topic, focal).description = "A framework for Ruby applications."
+        session.flush()
+        for item in session.scalars(select(TopicRelationshipScan)):
+            item.finished_at = utcnow()
+            item.after_topic_id = uuid.UUID(int=2**128 - 1)
+    monkeypatch.setenv("DEVFEED_RELATIONSHIP_EVIDENCE_RANKING_ENABLED", "true")
+    get_settings.cache_clear()
+    assert coverage.schedule_relationship_coverage(database)["relationship_jobs_scheduled"] == 1
+    work = jobs(database, "queued")
+    assert len(work) == 1 and work[0].topic_id == focal
+    snapshot = work[0].input_snapshot
+    assert snapshot["coverage"]["signals"] == {str(first): ["description names peer"]}
+    assert set(snapshot["snapshots"]) == {str(first), str(focal)}
+    finish(database, work[0].id)
+    assert coverage.schedule_relationship_coverage(database)["relationship_jobs_scheduled"] == 0
+    assert coverage.schedule_relationship_coverage(database)["relationship_jobs_scheduled"] == 0
+    assert len(jobs(database)) == 1
+
+
+@pytest.mark.integration
+def test_evidence_migration_preserves_existing_edges_and_transactionally_invalidates_index(
+    database,
+):
+    import importlib
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import inspect, text
+
+    migration = importlib.import_module("migrations.versions.0043_topic_evidence")
+    left, right = add_topic(database, "Atlas"), add_topic(database, "Runtime")
+    with database() as session:
+        connection = session.connection()
+        marker = text("SELECT revision FROM catalog_revisions WHERE name='topics'")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not inspect(connection).has_table("topic_mentions")
+            edge = text(
+                "INSERT INTO topic_relations(topic_id, related_topic_id, relation) "
+                "VALUES (:a, :b, :kind)"
+            )
+            connection.execute(edge, {"a": left, "b": right, "kind": "depends_on"})
+            migration.upgrade()
+            assert connection.execute(
+                text("SELECT topic_id, related_topic_id, relation, scope FROM topic_relations")
+            ).one() == (left, right, "depends_on", None)
+            initial = connection.scalar(marker)
+            assert initial
+            connection.execute(edge, {"a": left, "b": right, "kind": "related_to"})
+            assert connection.scalar(marker) == initial
+            connection.execute(
+                text("UPDATE topics SET website_url='https://atlas.example/' WHERE id=:a"),
+                {"a": left},
+            )
+            website = connection.scalar(marker)
+            assert website != initial
+            with connection.begin_nested() as savepoint:
+                connection.execute(
+                    text(
+                        "UPDATE topic_relations SET scope='Build only' WHERE relation='depends_on'"
+                    )
+                )
+                scoped = connection.scalar(marker)
+                assert scoped != website
+                with pytest.raises(RuntimeError, match="reconcile"):
+                    migration.downgrade()
+                connection.execute(text("DELETE FROM topic_relations WHERE scope IS NOT NULL"))
+                assert connection.scalar(marker) == scoped
+                savepoint.rollback()
+            assert connection.scalar(marker) == website
+            connection.execute(edge, {"a": right, "b": left, "kind": "runs_on"})
+            assert connection.scalar(marker) != website
+            with pytest.raises(RuntimeError, match="reconcile"):
+                migration.downgrade()
+            connection.execute(text("DELETE FROM topic_relations WHERE relation='runs_on'"))
+            migration.downgrade()
+            assert connection.scalar(text("SELECT count(*) FROM topic_relations")) == 2
+        # Closing the session rolls back both test migrations and every fixture edit.
+
+
+@pytest.mark.parametrize("state", ["exhausted", "restart", "resume", "no-evidence", "draining"])
+def test_ranked_scans_resume_at_evidenced_peers_and_skip_work_without_slots(monkeypatch, state):
+    from devfeed_core import relationship_candidates as candidates
+
+    from tests.support.source_readiness import configuration
+
+    session, factory = Mock(), Mock()
+    factory.begin.return_value = nullcontext(session)
+    focal = scan(
+        job_id=None,
+        after_topic_id=THROUGH,
+        selection_version=0 if state == "restart" else candidates.VERSION,
+    )
+    peer, new = uuid.UUID(int=33), uuid.UUID(int=55)
+    target = SimpleNamespace(id=ID, status="active")
+    job = SimpleNamespace(id=uuid.uuid4(), input_snapshot={"topic": focal.topic_snapshot})
+    settings = configuration(
+        ai_enabled=True,
+        auto_research_relationships=True,
+        relationship_evidence_ranking_enabled=True,
+        relationship_research_max_pending=1,
+    )
+    monkeypatch.setattr(coverage, "get_settings", lambda: settings)
+    monkeypatch.setattr(coverage, "lock_topics", Mock())
+    monkeypatch.setattr(topic_decision_budget, "relationship_allowance", lambda _: True)
+    session.scalar.return_value = int(state == "exhausted")
+    session.scalars.side_effect = [
+        SimpleNamespace(all=lambda: []),
+        SimpleNamespace(
+            all=lambda: [focal, scan(topic_id=new)] if state == "draining" else [focal]
+        ),
+        [] if state == "no-evidence" else [peer],
+        [peer],
+    ]
+    session.get.return_value = target
+    session.execute.side_effect = [
+        SimpleNamespace(all=lambda: []),
+        [
+            (ID, {"name": "Python", "description": "Python SDK for Atlas."}),
+            (peer, {"name": "Atlas"}),
+            (new, {"name": "Server"}),
+        ],
+        [(ID, peer, 3)],
+        [(ID, peer)],
+    ]
+
+    def request(_session, _id, _body, _actor, *, candidate_ids, signals):
+        assert candidate_ids == [peer]
+        assert signals[peer] == [
+            "description names peer",
+            "3 published articles cover both",
+            "primary subject of a discovery article",
+        ]
+        job.input_snapshot["coverage"] = {"signals": {str(peer): signals[peer]}}
+        return job
+
+    monkeypatch.setattr(coverage, "request_relationship_analysis", request)
+    totals = coverage.schedule_relationship_coverage(factory)
+    assert totals["relationship_jobs_scheduled"] == int(state not in {"exhausted", "no-evidence"})
+    if state == "exhausted":
+        assert session.execute.call_count == 1
+    elif state == "no-evidence":
+        assert focal.finished_at and totals["relationship_scans_completed"] == 1
+    else:
+        assert focal.selection_version == candidates.VERSION
+        assert focal.after_topic_id == (None if state == "restart" else THROUGH)
+        assert job.input_snapshot["coverage"]["through_topic_id"] == str(peer)
+        assert job.input_hash == snapshot_hash(job.input_snapshot)

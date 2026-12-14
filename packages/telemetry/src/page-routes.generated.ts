@@ -552,6 +552,38 @@ export const pageRouteCatalogs = {
       label: "/partnerships/accounts/:id/campaigns/:id/edit",
     },
     {
+      path: "/taxonomy/relationships/:id/alternative_to/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/alternative_to/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/alternative_to/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/alternative_to/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
+      path: "/taxonomy/relationships/:id/compatible_with/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/compatible_with/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/compatible_with/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/compatible_with/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
       path: "/taxonomy/relationships/:id/depends_on/:id/delete",
       label: "/taxonomy/relationships/:id/:type/:id/delete",
     },
@@ -565,6 +597,54 @@ export const pageRouteCatalogs = {
     },
     {
       path: "/taxonomy/relationships/:id/depends_on/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
+      path: "/taxonomy/relationships/:id/developed_by/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/developed_by/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/developed_by/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/developed_by/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
+      path: "/taxonomy/relationships/:id/extends/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/extends/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/extends/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/extends/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
+      path: "/taxonomy/relationships/:id/forked_from/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/forked_from/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/forked_from/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/forked_from/:id/related",
       label: "/taxonomy/relationships/:id/:type/:id/related",
     },
     {
@@ -584,6 +664,38 @@ export const pageRouteCatalogs = {
       label: "/taxonomy/relationships/:id/:type/:id/related",
     },
     {
+      path: "/taxonomy/relationships/:id/integrates_with/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/integrates_with/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/integrates_with/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/integrates_with/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
+      path: "/taxonomy/relationships/:id/maintained_by/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/maintained_by/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/maintained_by/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/maintained_by/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
       path: "/taxonomy/relationships/:id/part_of/:id/delete",
       label: "/taxonomy/relationships/:id/:type/:id/delete",
     },
@@ -600,6 +712,22 @@ export const pageRouteCatalogs = {
       label: "/taxonomy/relationships/:id/:type/:id/related",
     },
     {
+      path: "/taxonomy/relationships/:id/plugin_for/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/plugin_for/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/plugin_for/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/plugin_for/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
       path: "/taxonomy/relationships/:id/related_to/:id/delete",
       label: "/taxonomy/relationships/:id/:type/:id/delete",
     },
@@ -613,6 +741,38 @@ export const pageRouteCatalogs = {
     },
     {
       path: "/taxonomy/relationships/:id/related_to/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
+      path: "/taxonomy/relationships/:id/runs_on/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/runs_on/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/runs_on/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/runs_on/:id/related",
+      label: "/taxonomy/relationships/:id/:type/:id/related",
+    },
+    {
+      path: "/taxonomy/relationships/:id/successor_of/:id/delete",
+      label: "/taxonomy/relationships/:id/:type/:id/delete",
+    },
+    {
+      path: "/taxonomy/relationships/:id/successor_of/:id/details",
+      label: "/taxonomy/relationships/:id/:type/:id/details",
+    },
+    {
+      path: "/taxonomy/relationships/:id/successor_of/:id/edit",
+      label: "/taxonomy/relationships/:id/:type/:id/edit",
+    },
+    {
+      path: "/taxonomy/relationships/:id/successor_of/:id/related",
       label: "/taxonomy/relationships/:id/:type/:id/related",
     },
     {
@@ -869,7 +1029,27 @@ export const pageRouteCatalogs = {
       label: "/v1/admin/topic-relations/:id/:id/:id",
     },
     {
+      path: "/taxonomy/relationships/:id/alternative_to/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
+      path: "/taxonomy/relationships/:id/compatible_with/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
       path: "/taxonomy/relationships/:id/depends_on/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
+      path: "/taxonomy/relationships/:id/developed_by/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
+      path: "/taxonomy/relationships/:id/extends/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
+      path: "/taxonomy/relationships/:id/forked_from/:id",
       label: "/taxonomy/relationships/:id/:type/:id",
     },
     {
@@ -877,11 +1057,31 @@ export const pageRouteCatalogs = {
       label: "/taxonomy/relationships/:id/:type/:id",
     },
     {
+      path: "/taxonomy/relationships/:id/integrates_with/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
+      path: "/taxonomy/relationships/:id/maintained_by/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
       path: "/taxonomy/relationships/:id/part_of/:id",
       label: "/taxonomy/relationships/:id/:type/:id",
     },
     {
+      path: "/taxonomy/relationships/:id/plugin_for/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
       path: "/taxonomy/relationships/:id/related_to/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
+      path: "/taxonomy/relationships/:id/runs_on/:id",
+      label: "/taxonomy/relationships/:id/:type/:id",
+    },
+    {
+      path: "/taxonomy/relationships/:id/successor_of/:id",
       label: "/taxonomy/relationships/:id/:type/:id",
     },
     {

@@ -136,7 +136,23 @@ const identityColumns: ColumnSpec[] = [
 export const reviewChoices = ["pending", "approved", "rejected"];
 export const contentTypes = ["article", "news", "tutorial", "release", "comparison", "opinion"];
 export const contentFormats = ["article", "podcast", "video", "paper", "discussion"];
-export const relationKinds = ["uses_language", "depends_on", "implements", "part_of", "related_to"];
+export const relationKinds = [
+  "uses_language",
+  "depends_on",
+  "implements",
+  "part_of",
+  "integrates_with",
+  "runs_on",
+  "maintained_by",
+  "developed_by",
+  "extends",
+  "plugin_for",
+  "compatible_with",
+  "forked_from",
+  "successor_of",
+  "alternative_to",
+  "related_to",
+];
 const job = (
   label: string,
   resource: "articles" | "sources",
@@ -464,6 +480,7 @@ export const resources: Record<Resource, ResourceSpec> = {
       { key: "relation", label: "Relationship", sort: true },
       { key: "related_topic_id", label: "To topic", resource: "topics" },
       { key: "status", label: "Status", kind: "pill", sort: true },
+      { key: "scope", label: "Scope" },
       { key: "evidence_url", label: "Evidence" },
     ],
     filter: { key: "status", label: "Status", choices: ["pending", "approved"] },
@@ -492,6 +509,13 @@ export const resources: Record<Resource, ResourceSpec> = {
         resource: "topics",
         required: true,
         createOnly: true,
+      },
+      {
+        key: "scope",
+        label: "Scope",
+        type: "text",
+        max: 300,
+        help: "Include any required version, platform, build, test, or optional feature.",
       },
       { key: "evidence_url", label: "Evidence URL", type: "url", max: 2048 },
     ],

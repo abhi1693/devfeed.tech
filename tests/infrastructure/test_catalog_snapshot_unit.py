@@ -59,7 +59,7 @@ def test_misses_and_invalid_entries_reload_and_publish_only_the_current_revision
     snapshot.session.flush.assert_called_once_with()
     snapshot.metrics.assert_called_once_with("catalog", "miss", reason)
     args, kwargs = snapshot.cache.redis.set.call_args
-    assert args[0] == "test:catalog:v1:tags,topics"
+    assert args[0] == "test:catalog:v2:tags,topics"
     assert json.loads(args[1]) == {
         "revision": [list(row) for row in REVISIONS],
         "value": snapshot.loader.return_value,

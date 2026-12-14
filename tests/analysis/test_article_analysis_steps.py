@@ -370,3 +370,65 @@ def test_hardware_relevance_has_separate_audience_and_checkpoint():
     assert "power electronics" in hardware
     assert "Earnings, forecasts, and promotions alone are unrelated" in hardware
     assert software_hash != hardware_hash
+
+
+def test_topic_discovery_replaces_only_wire_ids_and_requires_the_exact_source(monkeypatch):
+    from devfeed_core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "topic_retrieval_enabled", True)
+    monkeypatch.setattr(settings, "topic_subject_discovery_enabled", True)
+    source = {**SOURCE, "title": "Angular apps with Atlas Router"}
+    prompt, schema, digest = prepare_article_step("topics", source, TAXONOMY, {})
+    assert TOPIC not in prompt and TAG not in prompt
+    assert schema["$defs"]["TopicSelection"]["properties"]["topic_id"]["enum"] == ["t0"]
+    data = json.loads(prompt.splitlines()[-1])
+    assert data["source"]["title"] == {"p0000": source["title"]}
+    assert "p0000" in schema["$defs"]["ArticlePassage"]["enum"]
+    assert "subjects" in schema["required"]
+    other = {"topics": [{**TAXONOMY["topics"][0], "id": str(uuid.uuid4())}]}
+    assert prepare_article_step("topics", source, other, {})[2] != digest
+    value = {
+        **outputs()["topics"],
+        "topics": [{**outputs()["topics"]["topics"][0], "topic_id": "t0", "evidence": "p0000"}],
+        "subjects": [
+            {"name": "Atlas Router", "evidence": "p0000"},
+            {"name": "Atlas Router", "evidence": "p0000"},
+            {"name": "Imaginary Router", "evidence": "p0001"},
+        ],
+    }
+    restored = validate_article_step("topics", value, source, TAXONOMY, {})
+    assert restored["topics"][0]["topic_id"] == TOPIC
+    assert restored["topics"][0]["evidence"] == source["title"]
+    assert restored["subjects"] == [{"name": "Atlas Router", "evidence": source["title"]}]
+    assert validate_article_step("topics", restored, source, TAXONOMY, {}) == restored
+    assert assemble_article_analysis(source, {**outputs(), "topics": restored}).topics
+    value["topics"][0]["evidence"] = "p9000"
+    with pytest.raises(InferenceValidationError, match="not present"):
+        validate_article_step("topics", value, source, TAXONOMY, {})
+    value["topics"][0]["topic_id"] = "t1"
+    with pytest.raises(ValidationError):
+        validate_article_step("topics", value, source, TAXONOMY, {})
+    assert "subjects" not in prepare_article_step("tags", source, TAXONOMY, {})[1]["properties"]
+    empty = prepare_article_step("topics", {}, {"topics": []}, {})
+    assert empty[1]["properties"]["topics"]["maxItems"] == 0
+    assert "ArticlePassage" not in empty[1]["$defs"]
+
+
+def test_subjects_cannot_supply_a_missing_primary_or_bypass_the_source(monkeypatch):
+    from devfeed_core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "topic_subject_discovery_enabled", True)
+    result = validate_article_step(
+        "topics",
+        {
+            **outputs()["topics"],
+            "topics": [],
+            "subjects": [{"name": "Angular", "evidence": "Angular routing"}],
+        },
+        SOURCE,
+        {"topics": [], "tags": []},
+        {},
+    )
+    assert result["outcome"] == "insufficient_evidence"
+    assert result["subjects"] and not result["topics"]

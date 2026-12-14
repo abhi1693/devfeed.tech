@@ -264,3 +264,62 @@ def test_reanalysis_advances_past_nonmatches_and_unauthorized_rows_and_resumes_f
         articles[index].id for index in ([0, 3, 4] if full_page else [0, 3])
     ]
     assert all(call.kwargs == {"automatic": True} for call in runtime.analyze.call_args_list)
+
+
+@pytest.mark.parametrize("state", ["empty", "retired", "partial", "resumed", "last"])
+def test_coalesced_reanalysis_only_wakes_affected_articles_and_preserves_other_cursors(
+    runtime, state
+):
+    runtime.settings = configuration(
+        ai_enabled=True,
+        auto_reanalyze_topics=True,
+        full_automation=True,
+        topic_retrieval_enabled=True,
+        automation_batch_size=3,
+        ai_bounded_topics_enabled=True,
+    )
+    session = Mock()
+    cursor = uuid.UUID(int=1) if state == "resumed" else None
+
+    def task(name, after):
+        return TopicReanalysis(
+            topic_id=uuid.uuid4(),
+            after_article_id=after,
+            topic_snapshot={"name": name, "slug": name.lower(), "aliases": [], "keywords": []},
+        )
+
+    active, retired, later = (
+        task("Atlas", cursor),
+        task("Other", cursor),
+        task("Data", uuid.UUID(int=99)),
+    )
+    tasks = [] if state == "empty" else [active, retired, later]
+    session.scalars.side_effect = [
+        SimpleNamespace(all=lambda: tasks),
+        [] if state == "retired" else [active.topic_id],
+    ]
+    articles = [
+        Article(
+            id=uuid.UUID(int=i + 2), title=title, discovered_at=NOW, automation_next_check_at=None
+        )
+        for i, title in enumerate(["Atlas release", "Other news", "Data report"])
+    ]
+    rows = [(a, None) for a in articles]
+    if state == "partial":
+        rows = rows[:2]
+    if state == "last":
+        rows = []
+    session.execute.return_value.all.return_value = rows
+    result = scheduler.schedule_automation(ReadFactory(session))
+    runtime.analyze.assert_not_called()
+    assert later.finished_at is None and later.after_article_id == uuid.UUID(int=99)
+    if state in {"empty", "retired"}:
+        session.execute.assert_not_called()
+        assert result["reanalysis_scanned"] == 0
+        assert active.finished_at == (NOW if state == "retired" else None)
+    else:
+        assert result["reanalysis_scanned"] == len(rows) and retired.finished_at == NOW
+        assert [a.automation_next_check_at for a in articles] == [NOW if rows else None, None, None]
+        assert active.after_article_id == (rows[-1][0].id if rows else cursor)
+        assert active.finished_at == (NOW if len(rows) < 3 else None)
+        assert ("articles.id >" in str(session.execute.call_args.args[0])) == bool(cursor)

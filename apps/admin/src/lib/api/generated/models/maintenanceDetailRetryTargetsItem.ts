@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.3.1
+ * OpenAPI spec version: 0.4.0
  */
 
 export type MaintenanceDetailRetryTargetsItem = typeof MaintenanceDetailRetryTargetsItem[keyof typeof MaintenanceDetailRetryTargetsItem];

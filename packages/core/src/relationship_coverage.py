@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.sql import ColumnElement
 
 from devfeed_core.analysis import snapshot_hash
 from devfeed_core.config import get_settings
@@ -17,6 +19,8 @@ from devfeed_core.models import (
     TopicRelationshipScan,
     utcnow,
 )
+from devfeed_core.relationship_candidates import VERSION as SELECTION_VERSION
+from devfeed_core.relationship_candidates import research_signals
 from devfeed_core.services import OperationConflict
 from devfeed_core.topic_relationships import (
     RelationshipAnalysisRequest,
@@ -45,6 +49,9 @@ def reset_scan(
     with session.no_autoflush:
         scan.generation = session.scalar(RELATIONSHIP_GENERATION.next_value())
     scan.topic_snapshot = topic_snapshot(topic)
+    scan.selection_version = (
+        SELECTION_VERSION if get_settings().relationship_evidence_ranking_enabled else 0
+    )
     scan.after_topic_id = scan.job_id = scan.finished_at = scan.last_error = None
     scan.next_run_at, scan.failures = utcnow(), 0
     return scan
@@ -77,14 +84,22 @@ def _defer(scan: TopicRelationshipScan, error: str | None, now: datetime) -> Non
 
 
 def _request_batch(
-    session: Session, topic: Topic, peers: list[uuid.UUID]
+    session: Session,
+    topic: Topic,
+    peers: list[uuid.UUID],
+    signals: dict[uuid.UUID, list[str]] | None = None,
 ) -> tuple[TopicAnalysisJob, uuid.UUID]:
     # Long Unicode identities and excluded edges can fill the byte budget before
     # the count limit. Shrink the batch rather than blocking the scheduler.
     while True:
         try:
             job = request_relationship_analysis(
-                session, topic.id, RelationshipAnalysisRequest(), ACTOR, candidate_ids=peers
+                session,
+                topic.id,
+                RelationshipAnalysisRequest(),
+                ACTOR,
+                candidate_ids=peers,
+                signals=signals,
             )
             return job, peers[-1]
         except OperationConflict as exc:
@@ -140,17 +155,36 @@ def schedule_relationship_coverage(factory: sessionmaker[Session]) -> dict[str, 
             TopicAnalysisJob.topic_id == TopicRelationshipScan.topic_id,
             TopicAnalysisJob.status.in_(["queued", "running"]),
         )
+        ranked = settings.relationship_evidence_ranking_enabled
+        if ranked and not slots:
+            return counts
+        unfinished: ColumnElement[bool] = TopicRelationshipScan.finished_at.is_(None)
+        ordering: list[ColumnElement[Any]] = [
+            TopicRelationshipScan.next_run_at.asc(),
+            TopicRelationshipScan.topic_id.asc(),
+        ]
+        if ranked:
+            # Revisit each former exhaustive scan once with the new relation
+            # vocabulary. Newest revisions (including newly approved topics)
+            # own every pair with older profiles and are prioritized.
+            unfinished = or_(
+                unfinished, TopicRelationshipScan.selection_version < SELECTION_VERSION
+            )
+            ordering.insert(0, TopicRelationshipScan.generation.desc())
         scans = session.scalars(
             select(TopicRelationshipScan)
+            .join(Topic, Topic.id == TopicRelationshipScan.topic_id)
             .where(
-                TopicRelationshipScan.finished_at.is_(None),
+                Topic.status == "active",
+                unfinished,
                 TopicRelationshipScan.job_id.is_(None),
                 TopicRelationshipScan.next_run_at <= now,
                 ~active_job.exists(),
             )
-            .order_by(TopicRelationshipScan.next_run_at, TopicRelationshipScan.topic_id)
+            .order_by(*ordering)
             .limit(settings.automation_batch_size)
         ).all()
+        signals = research_signals(session, scans) if ranked and scans else {}
         for scan in scans:
             current_topic = session.get(Topic, scan.topic_id)
             assert current_topic is not None
@@ -166,6 +200,11 @@ def schedule_relationship_coverage(factory: sessionmaker[Session]) -> dict[str, 
                 .order_by(Topic.id)
                 .limit(settings.relationship_research_batch_size)
             )
+            if ranked:
+                if scan.selection_version != SELECTION_VERSION:
+                    scan.selection_version = SELECTION_VERSION
+                    scan.after_topic_id = scan.finished_at = None
+                statement = statement.where(Topic.id.in_(signals[scan.topic_id]))
             if scan.after_topic_id:
                 statement = statement.where(Topic.id > scan.after_topic_id)
             peers = list(session.scalars(statement))
@@ -176,13 +215,20 @@ def schedule_relationship_coverage(factory: sessionmaker[Session]) -> dict[str, 
             if not slots:
                 break
             try:
-                job, through = _request_batch(session, current_topic, peers)
+                job, through = _request_batch(
+                    session, current_topic, peers, signals.get(scan.topic_id)
+                )
             except OperationConflict as exc:
                 _defer(scan, str(exc), now)
                 continue
             job.input_snapshot = {
                 **job.input_snapshot,
-                "coverage": {"generation": scan.generation, "through_topic_id": str(through)},
+                "coverage": {
+                    "generation": scan.generation,
+                    "through_topic_id": str(through),
+                    **job.input_snapshot.get("coverage", {}),
+                    **({"selection_version": SELECTION_VERSION} if ranked else {}),
+                },
             }
             job.input_hash = snapshot_hash(job.input_snapshot)
             scan.job_id, scan.next_run_at = job.id, now

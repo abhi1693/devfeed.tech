@@ -176,5 +176,6 @@ def test_relationship_identity_uses_the_full_primary_key_and_missing_reads_never
                 "topic_id": str(focal.id),
                 "related_topic_id": str(related.id),
                 "relation": "uses_language",
+                "scope": None,
                 "evidence_url": "https://react.dev/learn",
             }

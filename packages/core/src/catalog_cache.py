@@ -113,7 +113,7 @@ def snapshot[T](session: Session, names: Collection[str], loader: Callable[[], T
     # One slot per projection, not one multi-megabyte key per catalog edit.
     # A late writer may replace a newer slot, but revision comparison makes that
     # a miss, never a stale hit. Storage stays bounded during bulk ingestion.
-    key = f"{cache.namespace}:catalog:v1:{','.join(sorted(names))}"
+    key = f"{cache.namespace}:catalog:v2:{','.join(sorted(names))}"
     outcome, reason = "miss", None
     try:
         body = cache._run(lambda: cache.redis.get(key))

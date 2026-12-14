@@ -220,6 +220,7 @@ def topic_relate(args: SimpleNamespace) -> CommandOutput:
         related_topic_id=args.related_id,
         relation=args.relation,
         evidence_url=args.evidence_url,
+        **({"scope": args.scope} if getattr(args, "scope", None) is not None else {}),
     )
     with session_factory().begin() as session:
         relate_topics(session, body)

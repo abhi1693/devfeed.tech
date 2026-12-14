@@ -11,8 +11,9 @@ import { humanize } from "@/lib/resources";
 import { notify, notifyFailure } from "@/lib/notifications";
 
 export const relationshipLabel = (
-  row: Pick<RelationshipProposalOut, "topic_name" | "related_topic_name" | "relation">,
-) => `${row.topic_name} → ${row.related_topic_name} (${humanize(row.relation)})`;
+  row: Pick<RelationshipProposalOut, "topic_name" | "related_topic_name" | "relation" | "scope">,
+) =>
+  `${row.topic_name} → ${row.related_topic_name} (${humanize(row.relation)}${row.scope ? `, ${row.scope}` : ""})`;
 
 export function RelationshipProposalActions({
   proposal,

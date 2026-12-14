@@ -106,12 +106,14 @@ def topic(slug: TextInput, session: DB, by_id: bool = False) -> Topic:
 class TopicRelationOut(BaseModel):
     relation: str
     topic: TopicOut
+    scope: str | None
     evidence_url: str | None
 
 
 class RelationData(TypedDict):
     relation: str
     topic: TopicOut
+    scope: str | None
     evidence_url: str | None
 
 
@@ -119,21 +121,26 @@ class RelationData(TypedDict):
     "/{slug}/relations",
     response_model=list[TopicRelationOut],
     openapi_extra=CachePolicy(
-        namespace="topic-relations", revision=1, ttl="metadata", normalize_query=True
+        namespace="topic-relations", revision=2, ttl="metadata", normalize_query=True
     ).openapi_extra(),
 )
-def relations(slug: TextInput, session: DB) -> list[RelationData]:
+def relations(slug: TextInput, session: DB, include_scoped: bool = False) -> list[RelationData]:
+    """List outgoing relations. Opt into conditional claims to receive their required scope."""
     current = topic(slug, session)
-    rows = session.execute(
+    statement = (
         select(TopicRelation, Topic)
         .join(Topic, Topic.id == TopicRelation.related_topic_id)
         .where(TopicRelation.topic_id == current.id, Topic.status == "active")
         .order_by(TopicRelation.relation, Topic.slug)
         .limit(500)
-    ).all()
+    )
+    if not include_scoped:
+        statement = statement.where(TopicRelation.scope.is_(None))
+    rows = session.execute(statement).all()
     return [
         {
             "relation": link.relation,
+            "scope": link.scope,
             "topic": TopicOut.model_validate(related),
             "evidence_url": link.evidence_url,
         }

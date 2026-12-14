@@ -111,7 +111,7 @@ class CodexClient:
         from devfeed_core.inference_routing import Route
 
         self.route_override: Route | None = None
-        self.quality_failure = False
+        self.quality_failure: int = 0
         self.model = settings.codex_model
         self.token_limit: int | None = None
         self.search_limit: int | None = None

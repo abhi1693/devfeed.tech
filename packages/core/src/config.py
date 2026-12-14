@@ -263,6 +263,9 @@ class Settings(BaseSettings):
     auto_research_topic_branding: bool = False
     full_automation: bool = False
     article_topic_proposals_enabled: bool = True
+    topic_retrieval_enabled: bool = False
+    topic_subject_discovery_enabled: bool = False
+    relationship_evidence_ranking_enabled: bool = False
     topic_correction_max_attempts: int = Field(default=3, ge=1, le=5)
     auto_reanalyze_topics: bool = False
     auto_research_relationships: bool = False
@@ -282,6 +285,8 @@ class Settings(BaseSettings):
     ai_bounded_topics_enabled: bool = False
     ai_fast_model: str = "gpt-6-luna"
     ai_research_model: str = "gpt-6-luna"
+    ai_article_retry_model: str | None = Field(default=None, min_length=1)
+    ai_verification_model: str | None = Field(default=None, min_length=1)
     ai_escalation_model: str = "gpt-6-sol"
     topic_decision_max_calls: int = Field(default=5, ge=3, le=10)
     topic_decision_max_tokens: int = Field(default=64000, ge=8000, le=200000)

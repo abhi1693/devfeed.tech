@@ -259,6 +259,7 @@ def test_catalog_reader_preserves_optional_metadata_and_normalizes_identifiers()
     session.execute.side_effect = [
         SimpleNamespace(mappings=lambda: [topic]),
         SimpleNamespace(mappings=lambda: [tag]),
+        [(topic_id, uuid.uuid4())],
     ]
     taxonomy = analysis.catalog(session)
     assert taxonomy == {
@@ -471,3 +472,36 @@ def test_superseded_analysis_with_unchanged_source_revision_and_catalog_does_not
     assert catalog.call_count == int(not preloaded_catalog)
     enqueue.assert_not_called()
     v.session.flush.assert_not_called()
+
+
+@pytest.mark.parametrize("outcome", ["applied", "insufficient_evidence"])
+def test_ordinary_delivery_keeps_current_success_when_the_configured_model_changes(
+    admission, outcome
+):
+    v = admission
+    v.settings.topic_retrieval_enabled = True
+    v.prior.outcome = outcome
+    v.prior.model = "previous-model"
+    v.session.scalar.side_effect = [v.article, None, v.prior]
+    assert request(v, automatic=True) is None
+    v.session.add.assert_not_called()
+
+
+@pytest.mark.parametrize("revision", [0, 1])
+def test_only_same_editorial_revision_can_reuse_completed_steps(admission, revision):
+    v = admission
+    v.settings.topic_retrieval_enabled = True
+    v.prior.editorial_revision = revision
+    v.prior.steps = {"page_kind": {"status": "succeeded", "output": {"page_kind": "article"}}}
+    v.prior.catalog_hash = "e" * 64
+
+    # ORM defaults are assigned by the database during the admission flush.
+    def defaults():
+        job = v.session.add.call_args.args[0]
+        job.status, job.attempts = "queued", 0
+
+    v.session.flush.side_effect = defaults
+    v.session.scalar.side_effect = [v.article, None, v.prior, v.prior]
+    replacement = request(v, automatic=True)
+    assert replacement is not None and replacement.input_hash == v.prior.input_hash
+    assert bool(replacement.steps) == (revision == 0)

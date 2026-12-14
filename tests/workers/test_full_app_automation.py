@@ -854,3 +854,204 @@ def test_rejection_requires_current_successful_analysis(database, monkeypatch, s
         assert decision["status"] == "blocked"
         assert article.review_status == "pending"
         assert session.scalar(select(ArticleReview)) is None
+
+
+def test_missing_subject_can_be_verified_and_wake_just_its_articles(database, monkeypatch):
+    from devfeed_aggregator import topic_analysis_tasks, topic_decision_tasks
+    from devfeed_core.models import TopicAnalysisJob, TopicMention
+    from devfeed_core.topic_decision_budget import schedule_decisions
+
+    from tests.taxonomy.test_topic_decisions import answer, bundle
+
+    full(
+        monkeypatch,
+        TOPIC_RETRIEVAL_ENABLED=True,
+        TOPIC_SUBJECT_DISCOVERY_ENABLED=True,
+        ARTICLE_TOPIC_PROPOSALS_ENABLED=False,
+        AI_BOUNDED_TOPICS_ENABLED=True,
+    )
+    with database.begin() as session:
+        _, article, _ = seed(session, topic=False, name="Example")
+        extracted(session, article)
+        identifier = article.id
+        first = analysis.request_analysis(session, identifier).id
+        _, other, _ = seed(session, topic=False, name="Separate")
+        not_due = utcnow() + timedelta(hours=8)
+        other.automation_next_check_at = not_due
+        other_id = other.id
+    steps = []
+
+    def respond(prompt, schema):
+        steps.append(schema["title"])
+        return dict(
+            outcome="ready",
+            developer_relevance="relevant",
+            page_kind="article",
+            language="en",
+            content_type="tutorial",
+            content_format="article",
+            topics=[],
+            tags=[],
+            reasons=[],
+            subjects=[{"name": "Example", "evidence": "p0000"}],
+        )
+
+    monkeypatch.setattr(
+        analysis_tasks, "CodexClient", lambda _: article_step_client(complete=respond)
+    )
+    analysis_tasks._analyze(first)
+    with database.begin() as session:
+        previous = session.get(ArticleAnalysisJob, first)
+        assert previous.outcome == "insufficient_evidence", (previous.error, previous.result, steps)
+        assert previous.result["topic_match_status"] == "no_topic_match"
+        assert previous.result["subject_proposals"] == 1
+        assert session.scalar(select(Topic)) is None
+        assert session.scalar(select(Tag)) is None
+        assert session.scalar(select(TopicMention)).quote == "Example routing"
+        proposal = session.scalar(select(TopicProposal))
+        proposal_id = proposal.id
+        assert proposal.origin == "article_subject" and proposal.status == "pending"
+        session.get(Article, identifier).automation_next_check_at = not_due
+    evidence = bundle()
+    url = evidence["pages"][0]["url"]
+    visited = []
+
+    class Client:
+        def __init__(self, settings):
+            self.usage = {"inputTokens": 100, "outputTokens": 50}
+            self.web_search_count = 0
+
+        def complete(self, prompt, schema, **options):
+            stage = {
+                "DiscoveryResult": "discovery",
+                "SubjectDraft": "draft",
+                "SubjectVerdict": "verification",
+            }[schema["title"]]
+            assert "Example routing" in prompt
+            visited.append(stage)
+            result = answer(stage, prompt, evidence)
+            if stage == "draft":
+                result.update(aliases=[], website_url=url)
+            if stage == "verification":
+                result["aliases"] = []
+                result["fields"].append({**result["fields"][0], "field": "website_url"})
+            return result
+
+    monkeypatch.setattr(topic_decision_tasks, "CodexClient", Client)
+    monkeypatch.setattr(topic_decision_tasks, "fetch_bundle", lambda _: evidence)
+    assert schedule_decisions(database, capacity={"observed": False}) == 1
+    with database() as session:
+        research = session.scalar(
+            select(TopicAnalysisJob.id).where(TopicAnalysisJob.proposal_id == proposal_id)
+        )
+    topic_analysis_tasks._analyze(research)
+    with database() as session:
+        approved = session.get(TopicProposal, proposal_id)
+        assert approved.status == "approved", (
+            visited,
+            session.get(TopicAnalysisJob, research).result,
+        )
+        assert visited == ["discovery", "draft", "verification"]
+        topic = session.get(Topic, approved.topic_id)
+        assert topic.status == "active" and topic.website_url == url
+        assert session.get(Article, identifier).automation_next_check_at < utcnow()
+        assert session.get(Article, other_id).automation_next_check_at == not_due
+    assert schedule_article_automation(database)["articles_checked"] == 1
+    with database() as session:
+        followup = session.scalar(
+            select(ArticleAnalysisJob).where(ArticleAnalysisJob.status == "queued")
+        )
+        assert (
+            followup.article_id == identifier
+            and followup.steps["page_kind"]["status"] == "succeeded"
+        )
+        assert followup.usage["previous_analysis"] == str(first)
+        assert session.scalar(select(func.count()).select_from(TopicProposal)) == 1
+
+
+def test_article_mentions_require_distinct_publishers_and_never_duplicate_an_alias(
+    database, monkeypatch
+):
+    from devfeed_core.article_automation import lock_article_catalog
+    from devfeed_core.article_subjects import record_subjects
+    from devfeed_core.models import TopicMention
+
+    full(monkeypatch, TOPIC_SUBJECT_DISCOVERY_ENABLED=True)
+    with database.begin() as session:
+        _, first, _ = seed(session, topic=False)
+        _, second, _ = seed(session, topic=False)
+        _, third, _ = seed(session, topic=False)
+        third.canonical_url = "https://other.test/example"
+        session.add(
+            Topic(
+                name="Existing",
+                slug="existing",
+                aliases=["Other Name"],
+                kind="tool",
+                status="rejected",
+            )
+        )
+        session.flush()
+        lock_article_catalog(session)
+
+        def record(article):
+            article.summary = "Other Name is a tool. Using New Library."
+            job = ArticleAnalysisJob(
+                input_hash=analysis.snapshot_hash(analysis.source_snapshot(article, None))
+            )
+            return record_subjects(session, article, job, rows)
+
+        rows = [
+            {"name": "Other Name", "evidence": "Other Name is a tool."},
+            {"name": "New Library", "evidence": "Using New Library."},
+        ]
+        assert record(first) == 0
+        assert record(first) == 0
+        assert record(second) == 0
+        first.summary = second.summary = "Corrected, unrelated material"
+        session.flush()
+        assert record(third) == 0
+        assert record(first) == 1
+        assert record(third) == 0
+        assert session.scalar(select(func.count()).select_from(TopicMention)) == 3
+        proposal = session.scalar(select(TopicProposal))
+        assert proposal.slug == "new-library" and len(proposal.evidence) == 2
+
+
+def test_reanalysis_coalesces_new_and_removed_names_without_waking_unrelated_work(
+    database, monkeypatch
+):
+    from devfeed_core.automation_scheduler import wake_related_articles
+    from devfeed_core.models import TopicReanalysis
+
+    full(monkeypatch, TOPIC_RETRIEVAL_ENABLED=True)
+    with database.begin() as session:
+        _, first, _ = seed(session, topic=False)
+        _, second, _ = seed(session, topic=False, name="OldName")
+        _, third, _ = seed(session, topic=False, name="Unrelated")
+        later = utcnow() + timedelta(hours=5)
+        ids = [article.id for article in (first, second, third)]
+        for article in (first, second, third):
+            article.automation_next_check_at = later
+        session.add_all(
+            [
+                Topic(name="Angular", slug="angular", kind="framework", status="active"),
+                Topic(
+                    name="Router",
+                    slug="router",
+                    kind="library",
+                    status="active",
+                    aliases=["OldName"],
+                ),
+            ]
+        )
+    assert wake_related_articles(database, 2) == {"reanalysis_scanned": 2}
+    assert wake_related_articles(database, 2) == {"reanalysis_scanned": 1}
+    assert wake_related_articles(database, 2) == {"reanalysis_scanned": 0}
+    with database() as session:
+        assert all(t.finished_at for t in session.scalars(select(TopicReanalysis)))
+        assert all(
+            session.get(Article, identifier).automation_next_check_at < utcnow()
+            for identifier in ids[:2]
+        )
+        assert session.get(Article, ids[2]).automation_next_check_at == later

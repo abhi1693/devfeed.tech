@@ -273,6 +273,19 @@ def _prepare_article_candidates(
     return taxonomy, snapshot
 
 
+def _needs_topic_discovery(job: ArticleAnalysisJob) -> bool:
+    """Replay only unmatched articles that have not reached the new specialist."""
+    from devfeed_core.article_analysis_steps import DISCOVERY_VERSION
+
+    return (
+        get_settings().topic_subject_discovery_enabled
+        and job.status == "succeeded"
+        and job.outcome == "insufficient_evidence"
+        and job.result.get("topic_match_status") in {"no_topic_match", "no_primary_topic"}
+        and job.steps.get("topics", {}).get("prompt_version") != DISCOVERY_VERSION
+    )
+
+
 def _schedule_article_automation(factory: sessionmaker[Session]) -> dict[str, int]:
     counts = {
         "articles_checked": 0,
@@ -293,7 +306,8 @@ def _schedule_article_automation(factory: sessionmaker[Session]) -> dict[str, in
         )
     )
     with factory() as session:
-        identifiers = session.scalars(
+        batch = get_settings().automation_batch_size
+        due = (
             select(Article.id)
             .where(
                 Article.review_status.in_(["pending", "approved"]),
@@ -303,8 +317,21 @@ def _schedule_article_automation(factory: sessionmaker[Session]) -> dict[str, in
                 origin.exists(),
             )
             .order_by(Article.automation_next_check_at, Article.id)
-            .limit(get_settings().automation_batch_size)
-        ).all()
+        )
+        # Make room for first checks even when thousands of older articles
+        # are due. The oldest work always retains at least half of the batch.
+        fresh = (
+            list(
+                session.scalars(
+                    due.where(Article.automation_started_at.is_(None)).limit(batch // 2)
+                )
+            )
+            if get_settings().topic_retrieval_enabled and batch > 1
+            else []
+        )
+        if fresh:
+            due = due.where(Article.id.not_in(fresh))
+        identifiers = [*fresh, *session.scalars(due.limit(batch - len(fresh))).all()]
     for identifier in identifiers:
         prepared = _prepare_article_candidates(factory, identifier)
         with factory.begin() as session:
@@ -458,9 +485,30 @@ def _schedule_article_automation(factory: sessionmaker[Session]) -> dict[str, in
             )
             if not meaningful_text(snapshot["text"]):
                 reasons = ["insufficient_source_text"]
-            elif not current:
-                # A current editorial revision is required even when the input hash is unchanged.
-                request_analysis(session, identifier, automatic=True, force=True, taxonomy=taxonomy)
+            elif not current or (job is not None and _needs_topic_discovery(job)):
+                # Only one active analysis can own this article. The worker
+                # revalidates each transferred output against its own digest.
+                replacement = request_analysis(
+                    session, identifier, automatic=True, force=True, taxonomy=taxonomy
+                )
+                if (
+                    get_settings().topic_retrieval_enabled
+                    and job is not None
+                    and replacement is not None
+                    and job.editorial_revision == replacement.editorial_revision
+                    and job.input_hash == replacement.input_hash
+                    and job.status == "succeeded"
+                ):
+                    from devfeed_core.job_retries import preserve_analysis_steps
+
+                    preserve_analysis_steps(job, replacement)
+                    replacement.usage = {
+                        **replacement.usage,
+                        "previous_analysis": str(job.id),
+                        "requested_reason": "topic_discovery"
+                        if _needs_topic_discovery(job)
+                        else "catalog_changed",
+                    }
                 continue
             elif job is not None and job.status == "failed":
                 reasons = ["analysis_failed", job.error or "analysis_attempts_exhausted"]
@@ -501,4 +549,14 @@ def _schedule_article_automation(factory: sessionmaker[Session]) -> dict[str, in
             )
             if decision["status"] == "rejected":
                 counts["articles_rejected"] += 1
+            elif (
+                get_settings().topic_retrieval_enabled
+                and job is not None
+                and current
+                and job.outcome == "insufficient_evidence"
+                and now >= article.automation_started_at + TOPIC_WAIT
+            ):
+                # Editorial changes and newly approved topics still wake the
+                # article. Do not poll an unchanged blocked result every 5 min.
+                article.automation_next_check_at = now + timedelta(hours=6)
     return counts

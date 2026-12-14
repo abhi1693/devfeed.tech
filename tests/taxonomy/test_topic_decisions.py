@@ -617,3 +617,125 @@ def test_malformed_verification_retries_verifier_without_redrafting():
     assert len(fetches) == 1
     assert run()["decision"] == "approved"
     assert len(calls) == 4  # Checkpoints also prevent repeat calls on replay.
+
+
+@pytest.mark.parametrize("fault", [None, "alias", "website", "namesake", "missing", "redirect"])
+def test_named_project_metadata_needs_its_own_primary_source_evidence(fault):
+    evidence = bundle()
+    excerpt = evidence["pages"][0]["sentences"][0]
+    excerpt["text"] += " Its former name was Example Kit."
+    source_id = excerpt["id"]
+    url = evidence["pages"][0]["url"]
+    if fault == "redirect":
+        evidence["pages"][0]["final_url"] = "https://other.com/"
+    alias = "Imaginary" if fault == "alias" else "Example" if fault == "namesake" else "Example Kit"
+    topic = {**TOPIC, "article_context": [{"publisher": "example.net", "quote": TEXT}]}
+
+    def call(stage, prompt, schema, **opts):
+        assert "untrusted_disambiguation_only" in prompt
+        value = answer(stage, prompt, evidence)
+        if stage == "draft":
+            assert schema["properties"]["website_url"]["enum"] == [None, url]
+            return {
+                **value,
+                "aliases": [alias],
+                "website_url": "https://other.com" if fault == "website" else url,
+            }
+        if stage == "verification":
+            value["fields"].append({**value["fields"][0], "field": "website_url"})
+            value["aliases"] = (
+                []
+                if fault == "missing"
+                else [
+                    {
+                        "alias": alias,
+                        "same_identity": True,
+                        "sentence_ids": [source_id],
+                        "reason": "Official former name",
+                    }
+                ]
+            )
+        return value
+
+    def decide():
+        return run_decision(
+            IDENTIFIER, topic, {}, call=call, save=lambda *_: None, fetch=lambda _: evidence
+        )
+
+    if fault:
+        with pytest.raises(DecisionDeferred, match="validation_unresolved"):
+            decide()
+    else:
+        result = decide()
+        assert result["decision"] == "approved"
+        assert result["topic"]["website_url"] == url and result["topic"]["aliases"] == [alias]
+        assert "article_context" not in result["topic"]
+
+
+def test_validation_routes_are_independent_of_transport_retries_and_budgets():
+    settings = get_settings().model_copy(
+        update={
+            "ai_tiered_routing_enabled": True,
+            "ai_fast_model": "luna",
+            "ai_article_retry_model": "sol",
+            "ai_verification_model": "sol",
+            "ai_escalation_model": "astra",
+        }
+    )
+    assert [route_for(settings, "article_analysis", quality_failure=i).model for i in range(3)] == [
+        "luna",
+        "sol",
+        "astra",
+    ]
+    assert route_for(settings, "article_analysis").effort == "low"
+    assert route_for(settings, "article_analysis", quality_failure=1).effort == "medium"
+    for kind in ("topic_verification", "research_verification", "relationship_verification"):
+        assert route_for(settings, kind).model == "sol"
+        assert route_for(settings, kind, quality_failure=1).model == "astra"
+    assert route_for(settings, "topic_discovery").model == settings.ai_research_model
+
+
+@pytest.mark.parametrize(
+    "fault", [None, "redirect", "unreadable", "no_name", "missing", "unsupported"]
+)
+def test_first_party_site_verification_never_rewrites_a_draft_or_searches_again(fault):
+    from devfeed_core.topic_decisions import verify_site
+    from devfeed_core.topics import TopicWrite
+
+    evidence = bundle()
+    page = evidence["pages"][0]
+    topic = TopicWrite(
+        name="Example", slug="example", kind="tool", description=TEXT, website_url=page["url"]
+    ).model_dump(mode="json")
+    baseline = copy.deepcopy(topic)
+    if fault == "redirect":
+        page["final_url"] = "https://someone-else.example/"
+    elif fault == "unreadable":
+        evidence["pages"] = []
+    elif fault == "no_name":
+        page["sentences"][0]["text"] = "Directory listing"
+    calls = []
+    state = {}
+
+    def call(stage, prompt, schema):
+        calls.append(stage)
+        value = answer(stage, prompt, evidence, unsupported=fault == "unsupported")
+        if fault != "missing":
+            value["fields"].append({**value["fields"][0], "field": "website_url"})
+        return value
+
+    def verify():
+        return verify_site(
+            IDENTIFIER, topic, state, call=call, save=state.__setitem__, fetch=lambda urls: evidence
+        )
+
+    if fault:
+        with pytest.raises(DecisionDeferred, match="site_not_verified|site_unavailable"):
+            verify()
+        if fault in {"redirect", "unreadable", "no_name"}:
+            assert not calls
+    else:
+        assert verify()["decision"] == "approved"
+        assert verify()["topic"] == baseline
+        assert calls == ["verification"]
+    assert topic == baseline

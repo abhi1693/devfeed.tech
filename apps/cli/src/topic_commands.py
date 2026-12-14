@@ -1,8 +1,9 @@
 from types import SimpleNamespace
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 import typer
+from devfeed_core.topics import RelationKind
 
 from devfeed_cli import editorial
 from devfeed_cli.contracts import CommandOutput
@@ -38,10 +39,11 @@ def relate(
     id: Identifier,
     related_id: UUID,
     relation: Annotated[
-        Literal["uses_language", "depends_on", "implements", "part_of", "related_to"],
+        RelationKind,
         typer.Option("--relation"),
     ],
     evidence_url: str | None = None,
+    scope: str | None = None,
 ) -> None:
     """Link two topics with a typed relationship."""
     invoke(ctx, editorial.topic_relate, locals())

@@ -147,7 +147,15 @@ export function RelationshipProposals() {
       accessorKey: "relation",
       header: "Relationship",
       enableSorting: true,
-      cell: ({ row }) => humanize(row.original.relation),
+      cell: ({ row }) => (
+        <div className="max-w-64 whitespace-normal [overflow-wrap:anywhere]">
+          {humanize(row.original.relation)}
+          {row.original.scope && <p className="mt-1 text-xs">Applies to {row.original.scope}</p>}
+          {row.original.review_note && (
+            <p className="mt-1 text-xs text-muted-foreground">{row.original.review_note}</p>
+          )}
+        </div>
+      ),
     },
     {
       id: "related_topic",
@@ -388,6 +396,9 @@ function Review({ initial }: { initial: Proposal }) {
             label={proposal.related_topic_name}
           />
         </div>
+        {proposal.scope && (
+          <p className="break-words rounded-md bg-muted p-3 text-sm">Applies to {proposal.scope}</p>
+        )}
         <p className="whitespace-pre-wrap break-words text-sm">{proposal.explanation}</p>
         <div className="space-y-2 border-l-2 pl-4 text-sm">
           <a
@@ -416,6 +427,11 @@ function Review({ initial }: { initial: Proposal }) {
           </p>
         )}
         <ValidationErrors error={error} />
+        {proposal.status === "pending" && proposal.review_note && (
+          <p role="status" className="break-words rounded-md bg-muted p-3 text-sm">
+            {proposal.review_note}
+          </p>
+        )}
         {proposal.approval_blocker && (
           <p role="status" className="rounded-md bg-muted p-3 text-sm">
             {proposal.approval_blocker}
