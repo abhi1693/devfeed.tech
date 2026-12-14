@@ -102,7 +102,7 @@ class TopicProposalOut(InputModel):
     batch_id: uuid.UUID
     topic_id: uuid.UUID | None
     action: Literal["create", "update"]
-    origin: Literal["import", "article_enrichment", "ai_analysis"]
+    origin: Literal["import", "article_enrichment", "ai_analysis", "article_subject"]
     source_name: str
     proposed: TopicDraft
     before: TopicDraft | None
@@ -386,6 +386,13 @@ def review_proposal(
                 "Topic changed after this proposal. Reject it and create a fresh proposal"
             )
         draft = body.topic
+        if proposal.origin == "article_subject" and existing is None:
+            from devfeed_core.article_subjects import identity_taken
+
+            if identity_taken(session, [draft.name, draft.slug, *draft.aliases]):
+                raise OperationConflict(
+                    "A topic or alias already identifies this subject. Resolve the overlap first"
+                )
         duplicate = catalog.get(draft.slug)
         if duplicate is not None and (existing is None or duplicate.id != existing.id):
             raise OperationConflict("A topic with this slug already exists")
@@ -405,6 +412,14 @@ def review_proposal(
     proposal.review_note = body.note
     session.flush()
     if body.decision == "approved":
+        if (
+            proposal.origin == "article_subject"
+            and proposal.action == "create"
+            and get_settings().auto_reanalyze_topics
+        ):
+            from devfeed_core.article_subjects import wake_mentions
+
+            wake_mentions(session, proposal.slug)
         queue_relationships_after_enrichment(session, proposal)
     return proposal
 

@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.3.1
+ * OpenAPI spec version: 0.4.0
  */
 
 export type TopicProposalOutOrigin = typeof TopicProposalOutOrigin[keyof typeof TopicProposalOutOrigin];
@@ -13,4 +13,5 @@ export const TopicProposalOutOrigin = {
   import: 'import',
   article_enrichment: 'article_enrichment',
   ai_analysis: 'ai_analysis',
+  article_subject: 'article_subject',
 } as const;

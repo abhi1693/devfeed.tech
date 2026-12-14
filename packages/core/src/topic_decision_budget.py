@@ -4,8 +4,9 @@ import uuid
 from copy import deepcopy
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.sql.elements import ColumnElement
 
 from devfeed_core.ai_content import eligible_articles
 from devfeed_core.analysis import snapshot_hash
@@ -19,6 +20,7 @@ from devfeed_core.models import (
     Tag,
     TopicAnalysisJob,
     TopicDecisionRun,
+    TopicMention,
     TopicProposal,
     utcnow,
 )
@@ -179,7 +181,12 @@ def schedule_decisions(
             ).all()
         )
         remaining = slots - len(proposals)
-        if remaining:
+        if remaining and len(proposals) == fifo:
+            mentions = (
+                select(TopicMention.slug, func.count().label("articles"))
+                .group_by(TopicMention.slug)
+                .subquery()
+            )
             demand = (
                 select(
                     Tag.slug.label("slug"), func.count(func.distinct(Article.id)).label("articles")
@@ -195,12 +202,19 @@ def schedule_decisions(
                 .group_by(Tag.slug)
                 .subquery()
             )
+            ranked = base.outerjoin(mentions, mentions.c.slug == TopicProposal.slug)
+            priority: ColumnElement[int] = func.coalesce(mentions.c.articles, 0)
+            if settings.article_topic_proposals_enabled:
+                ranked = ranked.outerjoin(demand, demand.c.slug == TopicProposal.slug)
+                priority = case(
+                    (TopicProposal.origin == "article_subject", priority),
+                    else_=func.coalesce(demand.c.articles, 0),
+                )
             proposals.extend(
                 session.scalars(
-                    base.outerjoin(demand, demand.c.slug == TopicProposal.slug)
-                    .where(TopicProposal.id.not_in([p.id for p in proposals]))
+                    ranked.where(TopicProposal.id.not_in([p.id for p in proposals]))
                     .order_by(
-                        func.coalesce(demand.c.articles, 0).desc(),
+                        priority.desc(),
                         TopicProposal.created_at,
                         TopicProposal.id,
                     )

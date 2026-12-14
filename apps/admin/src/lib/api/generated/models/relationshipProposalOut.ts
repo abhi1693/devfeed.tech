@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.3.1
+ * OpenAPI spec version: 0.4.0
  */
 import type { RelationshipProposalOutCreatedBy } from './relationshipProposalOutCreatedBy';
 import type { RelationshipProposalOutRelation } from './relationshipProposalOutRelation';
@@ -41,6 +41,7 @@ export interface RelationshipProposalOut {
   review_note: string | null;
   reviewed_at: string | null;
   reviewed_by: RelationshipProposalOutReviewedBy;
+  scope: string | null;
   status: RelationshipProposalOutStatus;
   topic_id: string;
   topic_name: string;

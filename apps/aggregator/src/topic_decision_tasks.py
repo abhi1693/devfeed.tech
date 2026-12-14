@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from devfeed_core.ai_capacity import CAPACITY_ERRORS, safe_pause
 from devfeed_core.analysis import fail_analysis, snapshot_hash
+from devfeed_core.article_subjects import SITE_VERSION
 from devfeed_core.config import get_settings
 from devfeed_core.inference_routing import route_for, total_tokens
 from devfeed_core.job_lifecycle import finish_job
@@ -15,7 +16,13 @@ from devfeed_core.json_types import JsonRecord, JsonValue
 from devfeed_core.models import TopicAnalysisJob, TopicDecisionRun, TopicProposal, utcnow
 from devfeed_core.topic_auto_approval import ACTOR, auto_approve_research
 from devfeed_core.topic_decision_budget import initial_state, reserve, settle
-from devfeed_core.topic_decisions import VERSION, DecisionDeferred, fetch_bundle, run_decision
+from devfeed_core.topic_decisions import (
+    VERSION,
+    DecisionDeferred,
+    fetch_bundle,
+    run_decision,
+    verify_site,
+)
 from devfeed_core.topic_proposals import TopicReview, review_proposal
 from devfeed_core.topics import lock_topics
 from sqlalchemy import select
@@ -164,6 +171,23 @@ def execute_decision(
             if run.status != "active" or run.input_hash != job.input_hash:
                 raise DecisionDeferred(run.reason or "proposal_changed")
             state = deepcopy(run.state)
+            current = session.get(TopicProposal, proposal_id)
+            site_update = (
+                current is not None
+                and current.source_name == SITE_VERSION
+                and current.origin == "article_subject"
+            )
+            if current is not None and current.origin == "article_subject" and not site_update:
+                # Context separates namesakes. It is deliberately excluded from
+                # the saved primary-source bundle and cannot support approval.
+                topic = {
+                    **topic,
+                    "article_context": [
+                        {"publisher": e["publisher"], "quote": e["quote"]}
+                        for e in current.evidence
+                        if e.get("kind") == "article_subject"
+                    ][:5],
+                }
 
         def fetch(urls: list[str]) -> JsonRecord:
             started = time.perf_counter()
@@ -175,7 +199,8 @@ def execute_decision(
                     state.get("evidence_seconds", 0) + time.perf_counter() - started,
                 )
 
-        result = run_decision(str(proposal_id), topic, state, call=call, save=save, fetch=fetch)
+        decide = verify_site if site_update else run_decision
+        result = decide(str(proposal_id), topic, state, call=call, save=save, fetch=fetch)
         with factory.begin() as session:
             job = owned_job(session, TopicAnalysisJob, identifier, token)
             if job is None:

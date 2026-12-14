@@ -265,3 +265,320 @@ def test_research_reason_budget_accepts_bounded_explanation_and_rejects_unbounde
     assert accepted.relationships == [] and len(accepted.reasons[0]) == 500
     with pytest.raises(ValidationError, match="Research reasons must be bounded"):
         RelationshipResearchResult(relationships=[], reasons=["x" * 501])
+
+
+@pytest.mark.parametrize(
+    ("source", "peer", "url", "quote", "expected"),
+    [
+        (
+            "Swift",
+            "Chai",
+            "https://gtk.gitlab.io/gtk-swift/",
+            "This is a GTK+ language binding project for Swift programming language.",
+            False,
+        ),
+        (
+            "Swift",
+            "GTK+",
+            "https://gtk.gitlab.io/gtk-swift/",
+            "This is a GTK+ language binding project for Swift programming language.",
+            True,
+        ),
+        (
+            "React",
+            "JavaScript",
+            "https://react.dev/learn",
+            "JavaScript functions return markup.",
+            True,
+        ),
+        (
+            "JavaScript",
+            "React",
+            "https://react.dev/learn",
+            "JavaScript functions return markup.",
+            True,
+        ),
+        (
+            "React",
+            "JavaScript",
+            "https://other.dev/",
+            "React Native supports JavaScriptCore.",
+            False,
+        ),
+        ("Azure", "Azure Functions", "https://other.dev/", "Deploy Azure Functions.", False),
+        (
+            "React",
+            "JavaScript",
+            "https://react.dev/",
+            "React needs JavaScript " + "test " * 24,
+            False,
+        ),
+        ("React", "JavaScript", "https://react.dev/", "", False),
+        ("React", "JavaScript", "https://github.com/dev/react-ui/v2", "Use JavaScript.", False),
+        ("React", "JavaScript", "https://github.com/dev/react/v2", "Use JavaScript.", True),
+        ("Go", "CLI", "https://other.dev/", "A CLI to go anywhere.", False),
+    ],
+)
+def test_research_must_bind_both_distinct_entities(source, peer, url, quote, expected):
+    from devfeed_core.relationship_candidates import endpoint_evidence
+
+    profiles = [
+        {
+            "name": name,
+            "website_url": (
+                "https://github.com/dev/react" if "github.com" in url else "https://react.dev/"
+            )
+            if name == "React"
+            else None,
+        }
+        for name in (source, peer)
+    ]
+    assert endpoint_evidence(*profiles, url, quote) is expected
+
+
+def test_profile_and_publication_leads_are_nontransitive_and_direction_independent():
+    from devfeed_core.relationship_candidates import shortlist
+
+    a, b, c, d, e, f, g = [uuid.uuid4() for _ in range(7)]
+    profiles = {
+        a: dict(
+            name="Spinner",
+            description="A plugin for Atlas Router.",
+            website_url="https://tools.dev/spinner",
+        ),
+        b: dict(name="Route Library", aliases=["Atlas Router"]),
+        c: dict(
+            name="Widgets", description="Based on Spinner.", website_url="https://tools.dev/widgets"
+        ),
+        d: dict(name="Kits", description="Uses Widgets."),
+        e: dict(name="CLI"),
+        f: dict(name="tool", kind="technology"),
+    }
+    signals = shortlist({a}, profiles.items(), [(a, e, 2), (a, f, 1), (a, g, 2)])
+    assert signals == {
+        a: {
+            b: ["description names peer"],
+            c: ["peer description names topic", "same registered project site"],
+            e: ["2 published articles cover both"],
+        }
+    }
+
+
+def test_scope_is_covered_by_review_hash_and_independent_verification(researched):
+    from devfeed_core.relationship_verification import verification_input
+    from devfeed_core.topics import RelationWrite
+
+    proposal, _ = researched
+    original = proposal_hash(proposal)
+    assert "scope" not in verification_input(proposal)
+    proposal.scope = "Windows test builds"
+    proposal.relation = "runs_on"
+    expected = proposal_hash(proposal)
+    proposal.scope = "Linux production builds"
+    assert proposal_hash(proposal) not in {expected, original}
+    assert verification_input(proposal)["scope"] == proposal.scope
+    with pytest.raises(ValidationError):
+        RelationWrite(
+            topic_id=proposal.topic_id,
+            related_topic_id=proposal.related_topic_id,
+            relation="runs_on",
+            scope="   ",
+        )
+
+
+@pytest.mark.parametrize(
+    "state,marker",
+    [
+        ("transport_error", "temporarily unavailable"),
+        ("quote_not_found", "could not be verified"),
+        ("incomplete", "incomplete"),
+        ("uncertain", "could not be confirmed"),
+        ("unsupported", "different entities"),
+        ("stale", "incomplete"),
+    ],
+)
+def test_negative_semantics_are_distinct_from_unavailable_verification(researched, state, marker):
+    from devfeed_core.relationship_verification import VERSION
+    from devfeed_core.research_evidence import VERIFICATION_VERSION, citation_key
+    from devfeed_core.topic_remediation import relationship_review_reason
+
+    row, _ = researched
+    key = citation_key(row.evidence_url, row.evidence_quote)
+    citation = (
+        {"status": "verified"}
+        if state not in {"transport_error", "quote_not_found"}
+        else {"status": "unverified", "reason": state}
+    )
+    check = {
+        "input_hash": "0" * 64 if state == "stale" else proposal_hash(row),
+        "exact_entities": False,
+        "verdict": state,
+        "reason": "A namesake appeared on the page.",
+    }
+    result = {
+        "evidence_verification": {"version": VERIFICATION_VERSION, "checks": {key: citation}},
+        "relationship_verification": {
+            "version": VERSION,
+            "checks": {} if state == "incomplete" else {str(row.id): check},
+        },
+    }
+    reject, reason = relationship_review_reason(result, row, "timeout")
+    assert reject == (state == "unsupported")
+    assert marker in reason
+    if reject:
+        assert check["reason"] in reason
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "supported",
+        "missing-identity",
+        "same",
+        "unknown",
+        "outside",
+        "existing",
+        "prior",
+        "superseded",
+        "changed",
+        "removed",
+        "inactive",
+    ],
+)
+def test_evidence_selection_cannot_create_an_unbound_or_duplicate_proposal(
+    researched, monkeypatch, mode
+):
+    from unittest.mock import Mock
+
+    from devfeed_core.config import get_settings
+    from devfeed_core.topic_relationships import apply_relationship_research
+
+    monkeypatch.setattr(get_settings(), "relationship_evidence_ranking_enabled", True)
+    proposal, topics = researched
+    source, target = proposal.topic_id, proposal.related_topic_id
+    snapshot = {
+        "topic": proposal.topic_snapshot,
+        "snapshots": {str(key): topic_snapshot(t) for key, t in topics.items()},
+    }
+    job = TopicAnalysisJob(
+        id=proposal.job_id,
+        topic_id=source,
+        input_snapshot=snapshot,
+        requested_by=proposal.created_by,
+    )
+    relationship = {
+        "topic_id": source,
+        "related_topic_id": target,
+        "relation": "integrates_with",
+        "scope": "Only with the optional adapter",
+        "explanation": "React integrates with JavaScript via an adapter.",
+        "evidence_url": proposal.evidence_url,
+        "evidence_title": proposal.evidence_title,
+        "evidence_quote": proposal.evidence_quote,
+    }
+    if mode == "same":
+        relationship["related_topic_id"] = source
+    elif mode == "outside":
+        relationship["topic_id"] = uuid.uuid4()
+    elif mode == "unknown":
+        relationship["related_topic_id"] = uuid.uuid4()
+    elif mode == "missing-identity":
+        relationship["evidence_quote"] = "We use an optional adapter."
+    elif mode == "superseded":
+        topics[source].status = "rejected"
+    elif mode == "changed":
+        topics[target].name = "Different project"
+    elif mode == "removed":
+        del topics[target]
+    elif mode == "inactive":
+        topics[target].status = "rejected"
+    session = Mock()
+    session.get.side_effect = lambda _, identifier: topics.get(identifier)
+    session.scalar.return_value = mode == "existing"
+    session.scalars.return_value = [proposal] if mode == "prior" else []
+    session.flush.side_effect = lambda: setattr(session.add.call_args.args[0], "id", proposal.id)
+    result = RelationshipResearchResult(relationships=[relationship], reasons=[])
+    if mode in {"same", "unknown", "outside"}:
+        with pytest.raises(ValueError, match="focal"):
+            apply_relationship_research(session, job, result)
+        session.add.assert_not_called()
+        return
+    outcome, ids = apply_relationship_research(session, job, result)
+    if mode == "supported":
+        assert outcome == "enriched" and ids == [str(proposal.id)]
+        assert session.add.call_args.args[0].scope == relationship["scope"]
+    else:
+        assert outcome == ("superseded" if mode == "superseded" else "no_additions")
+        assert ids == []
+        session.add.assert_not_called()
+        assert bool((job.result or {}).get("unbound_evidence")) == (mode == "missing-identity")
+
+
+@pytest.mark.parametrize(
+    "mode", ["missing", "stale", "inactive", "approved", "rejected", "duplicate"]
+)
+def test_review_keeps_scope_and_never_overwrites_an_existing_edge(researched, mode):
+    from unittest.mock import Mock
+
+    from devfeed_core.topic_relationships import RelationshipReview, review_relationship
+
+    proposal, topics = researched
+    proposal.scope = "Windows builds only"
+    proposal.relation = "compatible_with"
+    decision = "rejected" if mode == "rejected" else "approved"
+    review = RelationshipReview(decision=decision, expected_input_hash=proposal_hash(proposal))
+    if mode == "stale":
+        proposal.scope = "All platforms"
+    elif mode == "inactive":
+        topics[proposal.topic_id].status = "rejected"
+    session = Mock()
+    session.scalar.side_effect = [None if mode == "missing" else proposal, mode == "duplicate"]
+    session.scalars.return_value = list(topics.values())
+    session.get.side_effect = lambda _, identifier: topics.get(identifier)
+    if mode in {"missing", "stale", "inactive"}:
+        with pytest.raises(RecordNotFound if mode == "missing" else OperationConflict):
+            review_relationship(session, proposal.id, review, {})
+        session.add.assert_not_called()
+        return
+    value = review_relationship(session, proposal.id, review, {"name": "Editor"})
+    assert value.status == decision and value.reviewed_by == {"name": "Editor"}
+    if mode == "approved":
+        assert session.add.call_args.args[0].scope == proposal.scope
+    else:
+        session.add.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["preserve", "clear", "replace", "reversed"])
+def test_manual_symmetric_link_rejects_reverse_duplicate_and_honors_scope_presence(
+    researched, mode
+):
+    from unittest.mock import Mock
+
+    from devfeed_core.models import TopicRelation
+    from devfeed_core.topics import RelationWrite, relate_topics
+
+    proposal, topics = researched
+    edge = TopicRelation(
+        topic_id=proposal.topic_id,
+        related_topic_id=proposal.related_topic_id,
+        relation="alternative_to",
+        scope="Python 3.11",
+    )
+    session = Mock()
+    session.get.side_effect = [*topics.values(), edge if mode == "reversed" else None, edge]
+    extras = (
+        {}
+        if mode in {"preserve", "reversed"}
+        else {"scope": None if mode == "clear" else "Python 3.12"}
+    )
+    body = RelationWrite(
+        topic_id=edge.topic_id,
+        related_topic_id=edge.related_topic_id,
+        relation=edge.relation,
+        **extras,
+    )
+    if mode == "reversed":
+        with pytest.raises(OperationConflict, match="reverse"):
+            relate_topics(session, body)
+    else:
+        assert relate_topics(session, body).scope == extras.get("scope", "Python 3.11")

@@ -2,8 +2,10 @@
 
 import pytest
 from devfeed_core.analysis import AnalysisResult
+from devfeed_core.article_analysis_steps import DiscoveryResult
 from devfeed_core.relationship_verification import RelationshipVerificationResult
 from devfeed_core.topic_analysis import TopicResearchResult
+from devfeed_core.topic_decisions import SubjectDraft, SubjectVerdict
 from devfeed_core.topic_relationships import RelationshipResearchResult
 from devfeed_core.topic_verification import TopicVerificationResult
 
@@ -12,6 +14,9 @@ from devfeed_core.topic_verification import TopicVerificationResult
     "model",
     [
         AnalysisResult,
+        DiscoveryResult,
+        SubjectDraft,
+        SubjectVerdict,
         TopicResearchResult,
         RelationshipResearchResult,
         TopicVerificationResult,

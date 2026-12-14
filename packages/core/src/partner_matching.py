@@ -196,6 +196,7 @@ def prepare_topics(session: Session, product: PartnerProduct, now: datetime) -> 
                 select(TopicRelation)
                 .where(
                     or_(TopicRelation.topic_id.in_(rows), TopicRelation.related_topic_id.in_(rows)),
+                    TopicRelation.scope.is_(None),
                     TopicRelation.relation.in_(
                         ["related_to", "part_of", "uses_language", "depends_on"]
                     ),

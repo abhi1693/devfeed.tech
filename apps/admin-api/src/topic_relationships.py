@@ -39,6 +39,7 @@ class RelationshipData(TypedDict):
     topic_id: uuid.UUID
     related_topic_id: uuid.UUID
     relation: str
+    scope: str | None
     evidence_url: str | None
     status: str
     proposal_id: uuid.UUID | None
@@ -53,6 +54,7 @@ class RelationshipOut(ORMModel):
     topic_name: str
     related_topic_name: str
     relation: RelationKind
+    scope: str | None = None
     evidence_url: str | None
     status: Literal["approved", "pending"]
     proposal: RelationshipProposalOut | None
@@ -76,6 +78,7 @@ def relationships(
             TopicRelation.topic_id,
             TopicRelation.related_topic_id,
             TopicRelation.relation,
+            TopicRelation.scope,
             TopicRelation.evidence_url,
             literal("approved").label("status"),
             cast(literal(None), UUID).label("proposal_id"),
@@ -84,6 +87,7 @@ def relationships(
             TopicRelationProposal.topic_id,
             TopicRelationProposal.related_topic_id,
             TopicRelationProposal.relation,
+            TopicRelationProposal.scope,
             TopicRelationProposal.evidence_url,
             TopicRelationProposal.status,
             TopicRelationProposal.id,
@@ -155,6 +159,7 @@ def relationships(
                 "topic_id": row["topic_id"],
                 "related_topic_id": row["related_topic_id"],
                 "relation": row["relation"],
+                "scope": row.get("scope"),
                 "evidence_url": row["evidence_url"],
                 "status": row["status"],
                 "proposal_id": row["proposal_id"],

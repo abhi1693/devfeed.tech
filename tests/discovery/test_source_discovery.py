@@ -24,11 +24,12 @@ from tests.support.admission_feeds import with_admission_entries
 
 @pytest.fixture
 def feed():
+    published = (utcnow() - timedelta(days=2)).isoformat()
     items = "".join(
         f"<item><title>Implementing database indexes {i}</title>"
         f"<link>https://publisher.example/posts/{i}</link>"
         "<description>How to measure query plans and improve database indexes.</description>"
-        "<pubDate>Mon, 14 Sep 2026 10:00:00 GMT</pubDate></item>"
+        f"<pubDate>{published}</pubDate></item>"
         for i in range(3)
     )
     return (
@@ -410,12 +411,12 @@ def test_quality_allows_uncertainty_without_invented_quotes(feed):
 
 
 def test_ai_sample_respects_content_cutoff(monkeypatch, feed):
-    from datetime import date
-
     from devfeed_core.config import get_settings
     from devfeed_core.discovery_quality import assessment_evidence
 
-    monkeypatch.setattr(get_settings(), "ai_content_not_before", date(2026, 9, 15))
+    monkeypatch.setattr(
+        get_settings(), "ai_content_not_before", utcnow().date() - timedelta(days=1)
+    )
     evidence = feed_evidence(feed, "https://publisher.example/feed", "https://publisher.example/")
     result = assessment_evidence(evidence)
     assert result["sample"] == []

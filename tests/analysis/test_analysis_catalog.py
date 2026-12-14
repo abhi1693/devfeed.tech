@@ -863,3 +863,68 @@ def test_job_retained_catalog_matches_uncached_selection_above_production_identi
                 assert analysis.analysis_candidates(taxonomy, snapshot) == expected
         assert len(analysis._ranking.get()) == 1
         assert len(analysis._ranking.get()[0].entries) == 60000
+
+
+@pytest.mark.parametrize(
+    "url,keys",
+    [
+        ("https://www.github.com/Team/Widget.git/tree/v1", {"github.com/team/widget"}),
+        ("https://github.com/another", set()),
+        ("https://github.com", set()),
+        ("https://dev.to/Widget/articles", set()),
+        ("https://blog.dev.to/articles", {"blog.dev.to"}),
+        ("https://docs.widget.test/details", {"docs.widget.test", "widget.test"}),
+        ("https://editor@widget.test/", set()),
+        ("https://[malformed", set()),
+        ("file:///tmp", set()),
+    ],
+)
+def test_topic_origins_distinguish_repositories_and_shared_publishers(url, keys):
+    from devfeed_core.topic_retrieval import site_keys
+
+    assert site_keys(url) == keys
+
+
+def test_targeted_ranking_keeps_legacy_candidates_without_consuming_tag_slots(monkeypatch):
+    from devfeed_core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "analysis_max_candidates", 1)
+    monkeypatch.setattr(settings, "analysis_fallback_candidates", 0)
+    exact = entry("Widget", website_url="https://github.com/dev/Widget")
+    others = [
+        entry("Chassis", description="Chassis assembles patterns in components."),
+        entry("Chassis II", aliases=["Chassis"]),
+        entry("Tool"),
+    ]
+    tags = [entry("Patterns"), entry("Chassis")]
+    taxonomy = {"topics": [exact, *others], "tags": tags}
+    source = {"url": "https://github.com/dev/widget/releases/v2", "title": "Chassis patterns"}
+    with analysis.reuse_candidates():
+        legacy = analysis.analysis_candidates(taxonomy, source)
+        monkeypatch.setattr(settings, "topic_retrieval_enabled", True)
+        result = analysis.analysis_candidates(taxonomy, source)
+        assert result["tags"] == legacy["tags"]
+        assert all(item in result["topics"] for item in legacy["topics"])
+        assert result["topics"][0]["id"] == exact["id"]
+        assert "website_url" not in result["topics"][0]
+        assert analysis.analysis_candidates(taxonomy, source) == result
+        assert not analysis.analysis_candidates(taxonomy, {"title": "Void"})["topics"]
+
+
+def test_evidence_backed_one_hop_aliases_and_domain_ranking():
+    from devfeed_core.topic_retrieval import TopicIndex
+
+    a = entry("Graphic Kit", aliases=["绘图工具"], keywords=["drawing library"])
+    b = entry("Format", description="A compressed picture for uploads.")
+    c = entry("Graphic Profile", description="A compressed picture for uploads.")
+    d = entry("Another Tool")
+    e = entry("CVE-2026-101010", description="A picture.")
+    a["neighbors"] = [c["id"], d["id"], "inactive"]
+    index = TopicIndex([a, b, c, d, e])
+    assert index.rank({"title": "绘图工具 for a compressed picture"}, []) == [0, 2, 1]
+    assert index.rank({"title": "drawing library"}, []) == [0]
+    assert index.rank({"url": "https://docs.format.test/", "text": "Format"}, []) == [1]
+    assert index.rank({"url": "https://format.test/"}, []) == []
+    assert index.rank({"text": "CVE-2026-101010"}, [0])[0] == 4
+    assert TopicIndex([]).rank({}, []) == []

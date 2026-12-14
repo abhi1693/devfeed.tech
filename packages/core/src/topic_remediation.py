@@ -330,18 +330,60 @@ def schedule_topic_corrections(factory: sessionmaker[Session]) -> int:
     return scheduled
 
 
+def relationship_review_reason(
+    result: JsonRecord,
+    proposal: TopicRelationProposal,
+    error: str | None,
+) -> tuple[bool, str]:
+    """Only a current, explicitly negative semantic verdict justifies rejection."""
+    from devfeed_core.relationship_verification import VERSION
+    from devfeed_core.research_evidence import citation_key, citation_retryable, citation_verified
+
+    sources = result.get("evidence_verification", {})
+    key = citation_key(proposal.evidence_url, proposal.evidence_quote)
+    citation = sources.get("checks", {}).get(key, {})
+    if citation_retryable(citation):
+        return False, "Review needed. The cited source was temporarily unavailable."
+    if not citation_verified(sources, proposal.evidence_url, proposal.evidence_quote):
+        return False, "Review needed. The cited passage could not be verified."
+    semantic = result.get("relationship_verification", {})
+    check = semantic.get("checks", {}).get(str(proposal.id), {})
+    if semantic.get("version") != VERSION or check.get("input_hash") != proposal_hash(proposal):
+        return (
+            False,
+            f"Review needed. Verification was incomplete ({error or 'no current verdict'}).",
+        )
+    if check.get("verdict") != "unsupported":
+        return False, "Review needed. The exact relationship could not be confirmed automatically."
+    defects = [
+        label
+        for field, label in (
+            ("exact_entities", "different entities"),
+            ("direct_relationship", "indirect relationship"),
+            ("correct_type_and_direction", "wrong type or direction"),
+            ("evidence_supports_claim", "unsupported claim"),
+            ("scope_matches", "missing or incorrect scope"),
+        )
+        if check.get(field) is False
+    ]
+    detail = ", ".join(defects) or "unsupported relationship"
+    return True, f"Independent review found {detail}. {check.get('reason', '')}".strip()[:1000]
+
+
 def finalize_relationship_reviews(factory: sessionmaker[Session]) -> int:
-    """Terminal verification failures become attributed rejections in full mode."""
+    """Record actionable verification outcomes without polling unresolved proposals."""
     if not get_settings().full_automation:
         return 0
     rejected = 0
     with factory.begin() as session:
+        ranked = get_settings().relationship_evidence_ranking_enabled
         # Lock parent jobs first, matching verification workers and review services.
         pending = (
             select(TopicRelationProposal.id)
             .where(
                 TopicRelationProposal.job_id == TopicAnalysisJob.id,
                 TopicRelationProposal.status == "pending",
+                TopicRelationProposal.review_note.is_(None),
             )
             .exists()
         )
@@ -366,6 +408,7 @@ def finalize_relationship_reviews(factory: sessionmaker[Session]) -> int:
                 .where(
                     TopicRelationProposal.job_id == job.id,
                     TopicRelationProposal.status == "pending",
+                    TopicRelationProposal.review_note.is_(None),
                 )
                 .with_for_update()
             ).all()
@@ -374,6 +417,14 @@ def finalize_relationship_reviews(factory: sessionmaker[Session]) -> int:
                     "Relationship evidence could not pass independent verification "
                     "within the retry budget"
                 )
+                if ranked:
+                    verifier = session.get(ResearchVerificationJob, job.id)
+                    reject, reason = relationship_review_reason(
+                        job.result, proposal, verifier.error if verifier else None
+                    )
+                    if not reject:
+                        proposal.review_note = reason[:1000]
+                        continue
                 review_relationship(
                     session,
                     proposal.id,

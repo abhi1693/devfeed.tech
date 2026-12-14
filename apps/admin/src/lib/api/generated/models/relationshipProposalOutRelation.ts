@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.3.1
+ * OpenAPI spec version: 0.4.0
  */
 
 export type RelationshipProposalOutRelation = typeof RelationshipProposalOutRelation[keyof typeof RelationshipProposalOutRelation];
@@ -15,4 +15,14 @@ export const RelationshipProposalOutRelation = {
   implements: 'implements',
   part_of: 'part_of',
   related_to: 'related_to',
+  integrates_with: 'integrates_with',
+  runs_on: 'runs_on',
+  maintained_by: 'maintained_by',
+  developed_by: 'developed_by',
+  extends: 'extends',
+  plugin_for: 'plugin_for',
+  compatible_with: 'compatible_with',
+  forked_from: 'forked_from',
+  successor_of: 'successor_of',
+  alternative_to: 'alternative_to',
 } as const;

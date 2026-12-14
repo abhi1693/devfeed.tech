@@ -149,6 +149,16 @@ def auto_approve_research(session: Session, job: TopicAnalysisJob) -> None:
                     raise OperationConflict(
                         "Relationship identity and evidence require independent verification"
                     )
+                if settings.relationship_evidence_ranking_enabled:
+                    from devfeed_core.relationship_candidates import endpoint_evidence
+
+                    if not endpoint_evidence(
+                        proposal.topic_snapshot,
+                        proposal.related_topic_snapshot,
+                        proposal.evidence_url,
+                        proposal.evidence_quote,
+                    ):
+                        raise OperationConflict("Evidence does not identify both endpoints")
                 return review_relationship(
                     session,
                     identifier,
@@ -218,7 +228,12 @@ def retract_reviewed_relationship(
             TopicRelationProposal, row.topic_id, row.related_topic_id, row.relation
         ).where(TopicRelationProposal.id != identifier, TopicRelationProposal.status == "approved")
     )
-    if len(edges) != 1 or edges[0].evidence_url != row.evidence_url or other_review:
+    if (
+        len(edges) != 1
+        or edges[0].evidence_url != row.evidence_url
+        or edges[0].scope != row.scope
+        or other_review
+    ):
         raise OperationConflict("The edge has another review or changed evidence")
     if not note.strip() or len(note) > 1000:
         raise ValueError("A bounded correction reason is required")
@@ -243,6 +258,7 @@ def retract_reviewed_relationship(
                     "related_topic_id": str(edges[0].related_topic_id),
                     "relation": row.relation,
                     "evidence_url": edges[0].evidence_url,
+                    **({"scope": row.scope} if row.scope else {}),
                 },
             },
         ],

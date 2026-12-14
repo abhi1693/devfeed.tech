@@ -61,6 +61,7 @@ const proposal: RelationshipProposalOut = {
   topic_name: "React",
   related_topic_name: "JavaScript",
   relation: "uses_language",
+  scope: null,
   explanation: "React uses JavaScript.",
   evidence_url: "https://react.dev",
   evidence_title: "React documentation",
@@ -224,6 +225,16 @@ it.each([
   ["depends_on", "Required by"],
   ["implements", "Implemented by"],
   ["part_of", "Contains"],
+  ["integrates_with", "Integration provided by"],
+  ["runs_on", "Hosts"],
+  ["maintained_by", "Maintains"],
+  ["developed_by", "Develops"],
+  ["extends", "Extended by"],
+  ["plugin_for", "Has plugin"],
+  ["compatible_with", "Compatible with"],
+  ["forked_from", "Forked into"],
+  ["successor_of", "Predecessor of"],
+  ["alternative_to", "Alternative to"],
   ["related_to", "Related to"],
 ] as const)("shows incoming %s from the current topic's perspective", (relation, expected) => {
   const row = {
@@ -248,6 +259,20 @@ it.each([
     "/taxonomy/topics/typescript",
   );
   expect(screen.queryByRole("link", { name: "React" })).toBeNull();
+});
+
+it("displays the condition and verification reason before relationship approval", async () => {
+  const scope = "Windows builds only";
+  const note = "Review needed. The cited source was temporarily unavailable.";
+  vi.mocked(records.listRecords).mockResolvedValue({
+    items: [{ ...pendingRow(), scope, proposal: { ...proposal, scope, review_note: note } }],
+    total: 1,
+    offset: 0,
+    limit: 10,
+  });
+  renderAdmin(<RelatedRecords resource="topic-relations" filter={{ topic_id: "react" }} />);
+  expect(await screen.findByText("Applies to Windows builds only")).toBeDefined();
+  expect(screen.getByText(note)).toBeDefined();
 });
 
 it("retains both endpoints in the unfiltered relationships table", () => {

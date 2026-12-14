@@ -460,7 +460,8 @@ def test_scheduler_recovers_deferred_work_after_another_case_changes(monkeypatch
     factory.begin.return_value.__enter__.return_value = session
     session.scalar.side_effect = [True, 0]
     identifiers = [uuid.uuid4(), uuid.uuid4()]
-    session.scalars.return_value.all.side_effect = [[], [], identifiers]
+    # A vacant FIFO page skips the demand query and checks deferred work directly.
+    session.scalars.return_value.all.side_effect = [[], identifiers]
     recover = Mock(side_effect=[OperationConflict("Already resumed"), {}])
     monkeypatch.setattr(budget, "grant_budget", recover)
 

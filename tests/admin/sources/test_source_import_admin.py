@@ -1,6 +1,8 @@
 """Import is never a trusted source submission, including with full automation enabled."""
 
 import uuid
+from datetime import UTC, datetime
+from email.utils import format_datetime
 
 import pytest
 from devfeed_core import discovery
@@ -56,13 +58,15 @@ def test_import_formats_never_implicitly_approve(
 
 @pytest.fixture
 def import_feed():
+    # Admission requires a real publisher timestamp within three calendar months.
+    published = format_datetime(datetime.now(UTC), usegmt=True)
     return (
         '<rss version="2.0"><channel><title>Engineering</title>'
         + "".join(
             f"<item><title>Database query tuning {i}</title><link>https://publisher.example/posts/{i}</link>"
             "<description>How to measure database query plans "
             "and improve index performance.</description>"
-            "<pubDate>Mon, 14 Sep 2026 10:00:00 GMT</pubDate></item>"
+            f"<pubDate>{published}</pubDate></item>"
             for i in range(3)
         )
         + "</channel></rss>"

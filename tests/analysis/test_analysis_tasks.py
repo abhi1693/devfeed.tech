@@ -74,6 +74,9 @@ def runtime(monkeypatch):
         full_automation=False,
         codex_model="configured-model",
         analysis_catalog_reuse_enabled=False,
+        topic_subject_discovery_enabled=False,
+        ai_article_retry_model=None,
+        ai_tiered_routing_enabled=False,
         cache_enabled=True,
         product="devfeed",
     )
@@ -1121,3 +1124,118 @@ def test_concurrent_analysis_jobs_keep_catalog_scopes_independent(runtime, monke
     assert scopes[0][0] is not scopes[1][0] and scopes[0][1] is not scopes[1][1]
     assert scopes == [([], {}), ([], {})]
     assert analysis._ranking.get() is None and catalog_cache._snapshots.get() is None
+
+
+def test_three_distinct_routes_repair_repeated_validation_errors(runtime, monkeypatch):
+    article, job, settings, _ = runtime
+    settings.ai_tiered_routing_enabled = True
+    settings.ai_article_retry_model = "middle"
+    settings.ai_escalation_model = "last"
+    settings.ai_fast_model = "first"
+    seen = []
+    original = analysis_tasks.CodexClient
+
+    def client(config):
+        current = original(config)
+        valid = current.complete
+
+        def complete(prompt, schema):
+            if "developer_relevance" in schema["properties"]:
+                seen.append(current.quality_failure)
+                if current.quality_failure < 2:
+                    return {"bad": "invalid"}
+            return valid(prompt, schema)
+
+        current.complete = complete
+        return current
+
+    monkeypatch.setattr(analysis_tasks, "CodexClient", client)
+    for _ in range(3):
+        job.available_at = utcnow()
+        analysis_tasks._analyze(job.id)
+    assert seen == [0, 1, 2]
+    assert job.outcome == "applied" and article.ai_summary
+
+
+def test_discovery_can_reuse_only_provable_same_first_tier_calls(runtime):
+    _, _, settings, _ = runtime
+    settings.ai_tiered_routing_enabled = True
+    settings.ai_fast_model = "luna"
+    service = analysis_tasks.ArticleAnalysisService(settings, None, None)
+    legacy = {
+        "codex_model": "former",
+        "ai_tiered_routing_enabled": True,
+        "ai_fast_model": "luna",
+        "ai_escalation_model": "former",
+    }
+    step = {
+        "model": "former",
+        "resolved_model": "luna",
+        "attempts": 1,
+        "routing_binding": analysis.snapshot_hash(legacy),
+    }
+    assert service.checkpoint_route_current(step, "topic_discovery")
+    assert not service.checkpoint_route_current(step, "manual")
+    for change in ({"resolved_model": "other"}, {"attempts": 2}, {"routing_binding": "unexpected"}):
+        assert not service.checkpoint_route_current({**step, **change}, "topic_discovery")
+
+
+@pytest.mark.parametrize("mode", ["subject", "site", "both", "hallucination"])
+def test_subject_admission_rechecks_publisher_evidence_and_limits_site_updates(
+    runtime, monkeypatch, mode
+):
+    from unittest.mock import Mock
+
+    from devfeed_core import article_analysis_steps, article_subjects
+
+    article, job, settings, _ = runtime
+    settings.topic_subject_discovery_enabled = settings.full_automation = True
+    settings.ai_bounded_topics_enabled = mode != "subject"
+    monkeypatch.setattr(
+        article_analysis_steps.get_settings(), "topic_subject_discovery_enabled", True
+    )
+    original = analysis_tasks.CodexClient(None).complete
+
+    def complete(prompt, schema):
+        output = original(prompt, schema)
+        if "subjects" in schema["properties"]:
+            output["subjects"] = (
+                []
+                if mode == "site"
+                else [
+                    {
+                        "name": "Unrelated"
+                        if mode == "hallucination"
+                        else "Infrastructure automation",
+                        "evidence": "Infrastructure automation",
+                    }
+                ]
+            )
+        return output
+
+    article.canonical_url = (
+        "https://blog.infrastructure.dev/automation"
+        if mode in {"both", "site"}
+        else "https://example.com/ai"
+    )
+    job.input_snapshot = analysis.source_snapshot(article, None)
+    job.input_hash = analysis.snapshot_hash(job.input_snapshot)
+    create = Mock(return_value=1)
+    site = Mock(return_value=True)
+    monkeypatch.setattr(article_subjects, "record_subjects", create)
+    monkeypatch.setattr(article_subjects, "propose_site", site)
+    monkeypatch.setattr(analysis_tasks, "CodexClient", lambda _: SimpleNamespace(complete=complete))
+    analysis_tasks._analyze(job.id)
+    assert job.outcome == "applied", (job.error, job.steps)
+    assert create.call_count == int(mode in {"both", "subject"})
+    assert site.call_count == int(mode in {"both", "site"})
+    if create.called:
+        assert (
+            job.result["subject_proposals"] == 1
+            and create.call_args.args[-1][0]["name"] == "Infrastructure automation"
+        )
+    if site.called:
+        assert job.result["site_proposed"] and site.call_args.args[1] == (
+            TOPIC_ID,
+            "https://infrastructure.dev/",
+        )

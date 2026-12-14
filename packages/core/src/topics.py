@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from devfeed_core.schemas import (
     Slug,
     TaxonomyName,
     TopicKind,
+    validate_database_text,
 )
 from devfeed_core.services import OperationConflict, RecordNotFound
 from devfeed_core.topic_descriptions import plain_topic_description
@@ -97,10 +98,36 @@ class TopicOut(ORMModel):
     _plain_description = field_validator("description", "ai_description")(plain_topic_description)
 
 
+RelationKind = Literal[
+    "uses_language",
+    "depends_on",
+    "implements",
+    "part_of",
+    "related_to",
+    "integrates_with",
+    "runs_on",
+    "maintained_by",
+    "developed_by",
+    "extends",
+    "plugin_for",
+    "compatible_with",
+    "forked_from",
+    "successor_of",
+    "alternative_to",
+]
+SYMMETRIC_RELATIONS = frozenset({"related_to", "compatible_with", "alternative_to"})
+RelationScope = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+    AfterValidator(validate_database_text),
+]
+
+
 class RelationWrite(InputModel):
     topic_id: uuid.UUID
     related_topic_id: uuid.UUID
-    relation: Literal["uses_language", "depends_on", "implements", "part_of", "related_to"]
+    relation: RelationKind
+    scope: RelationScope | None = None
     evidence_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("evidence_url")
@@ -165,6 +192,11 @@ def relate_topics(session: Session, body: RelationWrite) -> TopicRelation:
         for identifier in (body.topic_id, body.related_topic_id)
     ):
         raise RecordNotFound("Topic not found")
+    if body.relation in SYMMETRIC_RELATIONS:
+        lock_topics(session)
+        reverse = (body.related_topic_id, body.topic_id, body.relation)
+        if session.get(TopicRelation, reverse):
+            raise OperationConflict("This symmetric relationship already exists in reverse")
     key = (body.topic_id, body.related_topic_id, body.relation)
     relation = session.get(TopicRelation, key)
     if relation is None:
@@ -172,4 +204,6 @@ def relate_topics(session: Session, body: RelationWrite) -> TopicRelation:
         session.add(relation)
     else:
         relation.evidence_url = body.evidence_url
+        if "scope" in body.model_fields_set:
+            relation.scope = body.scope
     return relation

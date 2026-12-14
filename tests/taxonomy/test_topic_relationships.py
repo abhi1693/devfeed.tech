@@ -470,3 +470,37 @@ def test_filters_topic_cleanup_and_disabled_ai(admin_client, database, catalog, 
         == 503
     )
     assert count(database, TopicAnalysisJob) == 0
+
+
+def test_research_filters_namesakes_and_preserves_conditions_through_review(
+    database, admin_client, client, catalog, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "relationship_evidence_ranking_enabled", True)
+    job = queue(admin_client, catalog[0])
+    execute(
+        monkeypatch,
+        job,
+        [
+            suggestion(
+                catalog, relation="integrates_with", evidence_quote="React has a user interface."
+            ),
+            suggestion(
+                catalog,
+                relation="runs_on",
+                scope="Windows test builds only",
+                evidence_quote="React tests run on JavaScript for Windows.",
+            ),
+        ],
+    )
+    with database() as session:
+        saved = session.get(TopicAnalysisJob, job)
+        assert len(saved.result["unbound_evidence"]) == 1
+        assert len(saved.result["proposal_ids"]) == 1
+    proposal = admin_client.get(BASE).json()["items"][0]
+    assert proposal["scope"] == "Windows test builds only"
+    assert review(admin_client, proposal).status_code == 200
+    listing = admin_client.get("/v1/admin/topic-relationships").json()["items"]
+    assert listing[0]["scope"] == proposal["scope"] and listing[0]["relation"] == "runs_on"
+    assert client.get("/v1/topics/react/relations").json() == []
+    value = client.get("/v1/topics/react/relations?include_scoped=true")
+    assert value.status_code == 200 and value.json()[0]["scope"] == proposal["scope"]

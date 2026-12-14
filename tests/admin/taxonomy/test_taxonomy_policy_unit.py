@@ -368,3 +368,99 @@ def test_relationship_proposal_deletion_preserves_current_review_identity(
         else:
             api.session.delete.assert_called_once_with(proposal)
             api.session.commit.assert_called_once_with()
+
+
+@pytest.mark.parametrize("state", ["approved", "pending", "empty", "invalid-sort"])
+def test_combined_relationships_expose_the_condition_for_current_and_proposed_edges(
+    api, researched, state
+):
+    proposal, identities = researched
+    proposal.scope = "Optional connector on Linux"
+    proposal.relation = "integrates_with"
+    proposal.review_note = "Review needed. The cited source was temporarily unavailable."
+    session = api.session
+    rows = (
+        []
+        if state == "empty"
+        else [
+            {
+                "topic_id": proposal.topic_id,
+                "related_topic_id": proposal.related_topic_id,
+                "relation": proposal.relation,
+                "scope": proposal.scope,
+                "evidence_url": proposal.evidence_url,
+                "status": state,
+                "proposal_id": proposal.id if state == "pending" else None,
+            }
+        ]
+    )
+    session.scalar.return_value = len(rows)
+    session.execute.return_value.mappings.return_value.all.return_value = rows
+    session.scalars.side_effect = [list(identities.values()), [proposal]]
+    params = (
+        {
+            "topic_id": proposal.related_topic_id,
+            "status": state,
+            "q": "integrates with",
+            "sort": "-status",
+        }
+        if state in {"approved", "pending"}
+        else {}
+    )
+    if state == "invalid-sort":
+        params["sort"] = "unsupported"
+    response = api.client.get("/v1/admin/topic-relationships", params=params)
+    if state == "invalid-sort":
+        assert response.status_code == 422
+        session.execute.assert_not_called()
+        return
+    assert response.status_code == 200, response.text
+    page = response.json()
+    if state == "empty":
+        assert not page["items"]
+        session.scalars.assert_not_called()
+        return
+    row = page["items"][0]
+    assert row["scope"] == proposal.scope
+    assert (row["topic_name"], row["related_topic_name"]) == ("React", "JavaScript")
+    if state == "pending":
+        assert row["proposal"]["scope"] == proposal.scope
+        assert row["proposal"]["review_note"] == proposal.review_note
+    else:
+        assert row["proposal"] is None
+    session.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_filtered_scoped_relationship_lists_preserve_direction_and_qualification(
+    api, researched, pending
+):
+    proposal, identities = researched
+    proposal.scope = "With the compatibility plugin"
+    proposal.relation = "compatible_with"
+    session = api.session
+    session.scalar.return_value = 1
+    parameters = {"topic_id": proposal.related_topic_id, "q": "compatible with"}
+    if pending:
+        parameters.update(status="pending", job_id=proposal.job_id)
+        path = "/v1/admin/topic-relationship-proposals"
+        record = proposal
+    else:
+        path = "/v1/admin/topic-relations"
+        record = TopicRelation(
+            topic_id=proposal.topic_id,
+            related_topic_id=proposal.related_topic_id,
+            relation=proposal.relation,
+            scope=proposal.scope,
+            evidence_url=proposal.evidence_url,
+        )
+    result = Mock()
+    result.all.return_value = [record]
+    session.scalars.side_effect = [result, list(identities.values())]
+    response = api.client.get(path, params=parameters)
+    assert response.status_code == 200, response.text
+    row = response.json()["items"][0]
+    assert row["scope"] == proposal.scope and row["relation"] == "compatible_with"
+    assert row["topic_id"] == str(proposal.topic_id)
+    assert row["related_topic_id"] == str(proposal.related_topic_id)
+    session.commit.assert_not_called()
