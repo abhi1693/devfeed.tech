@@ -93,6 +93,7 @@ x-core-environment: &core-environment # Use a hex password so it is safe inside 
   DEVFEED_CODEX_MODEL:
   DEVFEED_CODEX_AUTH_TOKEN:
   DEVFEED_CODEX_TIMEOUT_SECONDS:
+  DEVFEED_DEFAULT_QUEUE_FAIRNESS_ENABLED: ${DEVFEED_DEFAULT_QUEUE_FAIRNESS_ENABLED:-false}
   DEVFEED_JOB_QUEUE_OVERRIDES:
 
 x-host-access: &host-access # Also support host services on Docker Engine for Linux.

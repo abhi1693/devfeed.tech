@@ -16,6 +16,36 @@ from devfeed_core.models import ArticleAnalysisJob
 NOW = datetime(2026, 10, 4, tzinfo=UTC)
 
 
+@pytest.mark.parametrize(
+    "enabled,kind,name,depth,batch,expected",
+    [
+        (True, "analysis", "default", 0, 100, 16),
+        (True, "analysis", "default", 12, 100, 4),
+        (True, "analysis", "default", 350, 100, 1),
+        (True, "analysis", "default", 0, 6, 3),
+        (True, "analysis", "dedicated", 350, 100, 50),
+        (True, "article-enrichment", "default", 350, 100, 50),
+        (False, "analysis", "default", 350, 100, 50),
+    ],
+)
+def test_only_historical_analysis_uses_shared_queue_headroom(
+    monkeypatch, enabled, kind, name, depth, batch, expected
+):
+    monkeypatch.setattr(scheduler.get_settings(), "default_queue_fairness_enabled", enabled)
+    fresh, older = Mock(), Mock()
+    fresh.name = older.name = name
+    fresh.count = older.count = depth
+    monkeypatch.setattr(scheduler, "get_queue", Mock(side_effect=[fresh, older]))
+    dispatch = Mock(return_value=1)
+    monkeypatch.setattr(scheduler, "dispatch_jobs", dispatch)
+    assert scheduler.dispatch_article_lanes("factory", kind, batch, NOW) == 2
+    assert [(row.kwargs["fresh"], row.args[2]) for row in dispatch.call_args_list] == [
+        (True, batch // 2),
+        (False, expected),
+    ]
+    older.connection.close.assert_called_once()
+
+
 @pytest.mark.parametrize("batch", [1, 5, 10])
 @pytest.mark.parametrize("fail", [False, True])
 def test_article_lanes_reserve_capacity_and_close_connections_on_failure(monkeypatch, batch, fail):

@@ -620,6 +620,88 @@ def queued_delivery(identifier, logical):
     )
 
 
+def test_default_turns_are_opt_in_bounded_and_leave_other_queues_alone(monkeypatch, worker_factory):
+    from devfeed_core.config import get_settings
+
+    worker = priority_worker(monkeypatch, worker_factory)
+    queue = worker.queues[0]
+    ids = ["old", b"devfeed-ingestion-1", *["check"] * 100, "devfeed-ingestion-2"]
+    read = Mock(side_effect=lambda key, start, end: ids[start : end + 1])
+    monkeypatch.setattr(worker.connection, "lrange", read)
+
+    assert not get_settings().default_queue_fairness_enabled
+    assert worker._admission_order(queue, 0)[0] == ("old", 1)
+    read.assert_called_once_with(queue.key, 0, 99)
+
+    monkeypatch.setattr(get_settings(), "default_queue_fairness_enabled", True)
+    page = worker._admission_order(queue, 0)
+    assert page[:3] == [("devfeed-ingestion-1", 0), ("devfeed-ingestion-2", 0), ("old", 1)]
+    assert len(page) == 101 and page[-1][1] == 100
+    read.assert_called_with(queue.key, 0, 1023)
+    assert worker._admission_order(queue, 100) == [
+        ("check", 101),
+        ("check", 102),
+        ("devfeed-ingestion-2", 0),
+    ]
+    read.assert_called_with(queue.key, 100, 199)
+    high = Queue("high", connection=worker.connection)
+    assert worker._admission_order(high, 0)[0] == ("old", 1)
+    read.assert_called_with(high.key, 0, 99)
+
+
+def test_default_turn_survives_races_and_advances_only_after_a_claim(monkeypatch, worker_factory):
+    from devfeed_core.config import get_settings
+
+    worker = priority_worker(monkeypatch, worker_factory)
+    monkeypatch.setattr(get_settings(), "default_queue_fairness_enabled", True)
+    keys = ["old"] + [f"devfeed-ingestion-{i}" for i in range(6)]
+    monkeypatch.setattr(worker.connection, "lrange", lambda *args: keys)
+    monkeypatch.setattr(
+        worker.job_class,
+        "fetch_many",
+        lambda batch, **kwargs: [queued_delivery(key, "ingestion") for key in batch],
+    )
+    claim = Mock(return_value=0)
+    monkeypatch.setattr(worker.connection, "eval", claim)
+    snapshot = worker.admission_snapshot()
+    assert worker.dequeue_priority(snapshot) is None
+    assert worker.default_turn == 0
+    # Four preferred candidates at most, then the original page without duplicates.
+    assert [item.args[-2] for item in claim.call_args_list] == keys[1:5] + keys[:1] + keys[5:]
+    claim.side_effect = [0, 1]
+    assert worker.dequeue_priority(snapshot)[0].id == keys[2]
+    assert worker.default_turn == 1
+    claim.side_effect = [1]
+    assert worker.dequeue_priority(snapshot)[0].id == "old"  # vacant review turn
+    assert worker.default_turn == 2
+
+
+def test_preferred_ids_never_authorize_ai_or_skip_paused_pages(monkeypatch, worker_factory):
+    from devfeed_core.config import get_settings
+
+    worker = priority_worker(monkeypatch, worker_factory)
+    monkeypatch.setattr(get_settings(), "default_queue_fairness_enabled", True)
+    ids = [f"ai-{i}" for i in range(101)] + ["devfeed-ingestion-mislabeled", "other-io"]
+    monkeypatch.setattr(worker.connection, "lrange", lambda key, start, end: ids[start : end + 1])
+    monkeypatch.setattr(
+        worker.job_class,
+        "fetch_many",
+        lambda batch, **kwargs: [
+            queued_delivery(key, "ingestion" if key == "other-io" else "topic-analysis")
+            for key in batch
+        ],
+    )
+    claim = Mock(return_value=1)
+    monkeypatch.setattr(worker.connection, "eval", claim)
+    snapshot = analysis_worker.AdmissionSnapshot({"default": True}, "quota_budget_exhausted")
+    worker.admission_snapshot = lambda: snapshot
+    assert worker.dequeue_priority(snapshot) is None
+    assert worker.default_turn == 0 and worker.scan_offsets == {"default": 100}
+    claim.assert_not_called()
+    assert worker.dequeue_priority(snapshot)[0].id == "other-io"
+    assert worker.default_turn == 1 and worker.scan_offsets == {"default": 0}
+
+
 def test_priority_scan_reaches_io_behind_more_than_one_page_of_paused_ai(
     monkeypatch, worker_factory
 ):

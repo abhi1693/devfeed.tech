@@ -440,6 +440,21 @@ The scheduler, search indexer and analytics process remain separate. After its
 one-time import, the analytics process repairs missed current-state observations
 for both priority pools and dedicated overrides; it does not add another RQ pool.
 
+Set `DEVFEED_DEFAULT_QUEUE_FAIRNESS_ENABLED=true` on the scheduler and default
+workers to share a busy default queue. The default is off. Each worker cycles
+through a feed fetch, a topic or relationship review (including verification),
+another feed fetch and the oldest eligible delivery. An empty turn goes to the
+oldest eligible work. Only a successful claim advances the cycle. A worker
+checks at most the first 1,024 identifiers for up to four matching candidates
+before falling back to the normal page. Quota, readiness and suspension checks
+still apply. Workers continue the normal forward scan across paused work.
+
+With this option the scheduler also aims for 16 waiting deliveries when adding
+older article checks to the default queue. It allows at least one per tick for
+outbox recovery. Excess work waits in PostgreSQL. Fresh work, dedicated queues
+and provider budgets are unchanged. Rolling the setting back to false restores
+the previous order without moving any jobs or migrating the database.
+
 Worker Redis control calls have connect/read limits of at most five seconds and no command
 retries. Intentional idle dequeue waits use a separate connection and wait at most ten
 seconds; they cannot enlarge the control connection's timeout. Admission reads job hashes in
