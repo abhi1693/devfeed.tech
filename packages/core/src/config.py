@@ -94,6 +94,7 @@ class Settings(BaseSettings):
     # headroom instead of letting analytics drain outlive that work-horse grace.
     analytics_worker_drain_seconds: float = Field(default=45, ge=5, le=45)
     redis_url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    default_queue_fairness_enabled: bool = False
     job_queue_overrides: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")

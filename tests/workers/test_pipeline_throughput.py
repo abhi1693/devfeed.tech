@@ -316,6 +316,48 @@ def priority_transport(database, monkeypatch):
 
 
 @pytest.mark.integration
+def test_fair_default_claims_existing_work_and_keeps_an_oldest_turn(
+    priority_transport, monkeypatch
+):
+    worker, physical, get_queue = priority_transport
+    monkeypatch.setattr(worker.codex_readiness, "ready", lambda **kwargs: True)
+    kinds = ("article-analysis", "topic-analysis", "research-verification", "ingestion")
+    queues = {name: get_queue(name) for name in kinds}
+    try:
+        older = [
+            queues["article-analysis"].enqueue("builtins.str", job_id=f"devfeed-analysis-{i}").id
+            for i in range(125)
+        ]
+        reviews = [
+            queues[kind].enqueue("builtins.str", job_id=f"devfeed-{kind}-1").id
+            for kind in kinds[1:3]
+        ]
+        feeds = [
+            queues["ingestion"].enqueue("builtins.str", job_id=f"devfeed-ingestion-{i}").id
+            for i in range(5)
+        ]
+        assert physical.job_ids == older + reviews + feeds
+        # An already published backlog needs no transport migration or replacement.
+        monkeypatch.setattr(get_settings(), "default_queue_fairness_enabled", True)
+        claimed = [worker.dequeue_priority(worker.admission_snapshot())[0].id for _ in range(8)]
+        assert claimed == [
+            feeds[0],
+            reviews[0],
+            feeds[1],
+            older[0],
+            feeds[2],
+            reviews[1],
+            feeds[3],
+            older[1],
+        ]
+        assert physical.intermediate_queue.get_job_ids() == claimed
+        assert physical.job_ids == older[2:] + feeds[4:]
+    finally:
+        for queue in queues.values():
+            queue.connection.close()
+
+
+@pytest.mark.integration
 def test_priority_scan_claims_io_behind_paused_ai_without_moving_paused_deliveries(
     priority_transport, monkeypatch
 ):

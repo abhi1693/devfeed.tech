@@ -51,6 +51,7 @@ from devfeed_aggregator.scheduler_resources import SchedulerResources
 from devfeed_aggregator.sitemap_refresher import sitemap_refresher
 
 logger = logging.getLogger(__name__)
+DEFAULT_ANALYSIS_TARGET = 16
 
 
 def _release_queue(queue: Queue, resources: SchedulerResources | None) -> None:
@@ -74,7 +75,17 @@ def dispatch_article_lanes(
     for fresh in (True, False):
         queue = queue_factory(f"{name}-fresh" if fresh else name)
         try:
-            count += dispatch_jobs(factory, queue, max(1, batch // 2), now, kind=kind, fresh=fresh)
+            limit = max(1, batch // 2)
+            if (
+                kind == "analysis"
+                and not fresh
+                and queue.name == "default"
+                and get_settings().default_queue_fairness_enabled
+            ):
+                # Leave excess historical checks in the durable outbox. Keep one slot
+                # for redispatch and repair even when other jobs fill the shared queue.
+                limit = min(limit, max(1, DEFAULT_ANALYSIS_TARGET - queue.count))
+            count += dispatch_jobs(factory, queue, limit, now, kind=kind, fresh=fresh)
         finally:
             _release_queue(queue, resources)
     return count

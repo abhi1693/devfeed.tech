@@ -2,6 +2,12 @@
 
 Application releases and Alembic schema revisions are separate identifiers.
 
+## 0.4.1 — 2026-12-15
+
+### Fixes
+
+- Feed updates, new topic reviews and relationship checks can now start while a large batch of older articles is being rechecked. Older articles still get regular processing time.
+
 ## 0.4.0 — 2026-12-14
 
 ### Enhancements

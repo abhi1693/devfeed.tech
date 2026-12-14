@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.4.0
+ * OpenAPI spec version: 0.4.1
  */
 import type { PartnerPipelineOutOperation } from './partnerPipelineOutOperation';
 

@@ -38,6 +38,11 @@ ADMISSION_SCAN_SIZE = 100
 ADMISSION_FETCH_SIZE = 20
 ADMISSION_SCAN_SECONDS = 5
 CONTROL_TIMEOUT_SECONDS = 5
+DEFAULT_LOOKAHEAD = 1024
+FEED_PREFIXES = ("devfeed-ingestion-",)
+REVIEW_PREFIXES = ("devfeed-topic-analysis-", "devfeed-research-verification-")
+# A vacant turn falls back to the oldest eligible job. Never reserve an idle worker.
+DEFAULT_TURNS = (FEED_PREFIXES, REVIEW_PREFIXES, FEED_PREFIXES, ())
 
 
 class BoundedDequeueQueue(Queue):
@@ -203,6 +208,7 @@ class AnalysisAwareWorker(Worker):
             self.mixed_capabilities(name, ai_kinds) for name in subscriptions
         )
         self.scan_offsets: dict[str, int] = {}
+        self.default_turn = 0
         self.analysis_paused = False
         self.health_pid = os.getpid()
         self.next_admission_heartbeat = 0.0
@@ -393,6 +399,8 @@ class AnalysisAwareWorker(Worker):
                 ai_blocked = True
                 continue
             if self.claim_priority(job, queue):
+                if queue.name == "default" and get_settings().default_queue_fairness_enabled:
+                    self.default_turn = (self.default_turn + 1) % len(DEFAULT_TURNS)
                 return job, queue
         if ai_blocked:
             self.wait_state(WorkerStatus.SUSPENDED)
@@ -408,23 +416,47 @@ class AnalysisAwareWorker(Worker):
                 continue
             yield from ((job, queue) for job in self.priority_page(queue))
 
+    def _admission_order(self, queue: Queue, offset: int) -> list[tuple[str, int]]:
+        """Pair each candidate with the next ordinary scan offset. Never reorder Redis."""
+        prefixes: tuple[str, ...] = ()
+        if (
+            offset == 0
+            and queue.name == "default"
+            and get_settings().default_queue_fairness_enabled
+        ):
+            prefixes = DEFAULT_TURNS[self.default_turn]
+        limit = DEFAULT_LOOKAHEAD if prefixes else ADMISSION_SCAN_SIZE
+        ids = self.connection.lrange(queue.key, offset, offset + limit - 1)
+        # ID prefixes are only hints. Admission still uses job metadata and live quota.
+        # Try a few matches so workers racing for one delivery can still take a turn.
+        preferred: list[tuple[str, int]] = []
+        ordinary: list[tuple[str, int]] = []
+        for index, raw in enumerate(ids):
+            identifier = raw.decode() if isinstance(raw, bytes) else raw
+            if prefixes and len(preferred) < 4 and identifier.startswith(prefixes):
+                preferred.append((identifier, 0))
+            elif index < ADMISSION_SCAN_SIZE:
+                ordinary.append((identifier, offset + index + 1))
+        order = preferred + ordinary
+        if order:
+            # A paused or interrupted lookahead must never skip the ordinary page.
+            next_offset = 0 if len(ids) < ADMISSION_SCAN_SIZE else offset + ADMISSION_SCAN_SIZE
+            order[-1] = (order[-1][0], next_offset)
+        return order
+
     def priority_page(self, queue: Queue) -> Iterator[Job]:
         started = time.monotonic()
         offset = self.scan_offsets.get(queue.name, 0)
-        identifiers = self.connection.lrange(queue.key, offset, offset + ADMISSION_SCAN_SIZE - 1)
-        if not identifiers:
+        order = self._admission_order(queue, offset)
+        if not order:
             self.scan_offsets[queue.name] = 0
+        identifiers = [identifier for identifier, _ in order]
         for index, identifier, job in self._priority_hashes(identifiers, started):
             if self._stop_requested:
                 return
             if index and time.monotonic() - started >= ADMISSION_SCAN_SECONDS:
                 return
-            position = index + 1
-            self.scan_offsets[queue.name] = (
-                0
-                if position == len(identifiers) and len(identifiers) < ADMISSION_SCAN_SIZE
-                else offset + position
-            )
+            self.scan_offsets[queue.name] = order[index][1]
             if job is not None:
                 yield job
             else:
@@ -437,7 +469,7 @@ class AnalysisAwareWorker(Worker):
                 )
 
     def _priority_hashes(
-        self, identifiers: Sequence[bytes | str], started: float
+        self, identifiers: Sequence[str], started: float
     ) -> Iterator[tuple[int, str, Job | None]]:
         """Fetch one short batch at a time, keeping control exchanges interruptible."""
         for start in range(0, len(identifiers), ADMISSION_FETCH_SIZE):
@@ -449,10 +481,7 @@ class AnalysisAwareWorker(Worker):
                 return
             if start and time.monotonic() - started >= ADMISSION_SCAN_SECONDS:
                 return
-            batch = [
-                identifier.decode() if isinstance(identifier, bytes) else identifier
-                for identifier in identifiers[start : start + ADMISSION_FETCH_SIZE]
-            ]
+            batch = list(identifiers[start : start + ADMISSION_FETCH_SIZE])
             jobs = self.job_class.fetch_many(
                 batch, connection=self.connection, serializer=self.serializer
             )
