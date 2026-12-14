@@ -92,7 +92,8 @@ def grounded_subjects(
             or not slug
             or not any(c.isalpha() for c in name)
             or not re.fullmatch(r"[\w+#. @/-]+", name)
-            or re.search(r"(?i)^(?:CVE[- ]|GHSA-|v?\d+(?:\.\d+)+)|\s+v?\d+\.\d+", name)
+            or name.casefold().startswith(("cve-", "cve ", "ghsa-"))
+            or re.search(r"(?:^| )v?\d+\.\d", name, re.IGNORECASE)
             or not contains_name(quote, name)
             or not any(quote in part for part in passages)
         ):

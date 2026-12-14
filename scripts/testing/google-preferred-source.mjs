@@ -10,7 +10,7 @@ export async function checkGooglePreferredSource(page, screenshot, options = {})
   const frame = modal.locator(".google-preferred-source-widget");
   const website = (await frame.count()) > 0;
   const control = website
-    ? frame.contentFrame().getByRole("button", { name: /preferred sources?/i })
+    ? frame.contentFrame().getByRole("button", { name: /preferred sources?|add to favorites/i })
     : modal.getByRole("link", {
         name: "Add DevFeed as a preferred source on Google (opens in a new tab)",
         exact: true,
