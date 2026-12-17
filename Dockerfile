@@ -53,7 +53,8 @@ FROM python-base AS runtime
 # Apply published fixes newer than the pinned Python image's OS packages.
 # Require the libexpat fix for CVE-2026-77214, including when reusing build caches.
 RUN apk upgrade --no-cache \
-    && apk add --no-cache cairo font-dejavu 'libexpat>=2.9.0-r0' \
+    && apk add --no-cache 'busybox>=1.37.0-r34' 'krb5-libs>=1.22.4-r0' 'sqlite-libs>=3.54.1-r1' \
+        cairo font-dejavu 'libexpat>=2.9.0-r0' \
     && addgroup -S -g 10001 devfeed \
     && adduser -S -D -H -u 10001 -G devfeed devfeed
 COPY --from=builder /app/.venv /app/.venv

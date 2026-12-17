@@ -7,7 +7,8 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM ${DOCKERHUB_PREFIX}alpine:3.24@sha256:71e9b7bae160ba167fa17414401b94cbcdaf3c32feeab9298bd794a2a0614c35
 RUN apk upgrade --no-cache \
-    && apk add --no-cache ca-certificates libatomic libstdc++ bubblewrap \
+    && apk add --no-cache 'busybox>=1.37.0-r34' \
+        ca-certificates libatomic libstdc++ bubblewrap \
     && addgroup -S -g 10001 codex \
     && adduser -S -D -H -u 10001 -G codex codex \
     && mkdir -p /var/lib/codex /run/codex /workspace /usr/local/bin \

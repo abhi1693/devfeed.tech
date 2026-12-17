@@ -26,7 +26,8 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 # Copy only the runtime binary, so package managers and headers never enter a layer.
 RUN apk upgrade --no-cache \
-    && apk add --no-cache ca-certificates libatomic libstdc++ \
+    && apk add --no-cache 'busybox>=1.37.0-r34' \
+        ca-certificates libatomic libstdc++ \
     && addgroup -S -g 1000 node \
     && adduser -S -D -H -u 1000 -G node node
 COPY --from=builder /usr/local/bin/node /usr/local/bin/node
