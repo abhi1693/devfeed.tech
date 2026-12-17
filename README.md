@@ -100,6 +100,12 @@ line at patch 3.12.15 on Alpine 3.24. Base images are pinned by verified multi-p
 minimal Node runtimes install libatomic and libstdc++ and execute a native-module loading check
 during the build. Native ARM64 image smoke checks remain required in CI.
 
+Runtime builds prefer signed Alpine 3.24 packages. While ARM64 mirrors lag the security
+updates, an isolated build stage can rebuild BusyBox and SQLite from the pinned Alpine
+recipes in `scripts/ci/runtime-apks.sh`. The stage verifies the recipe archive and upstream
+source hashes. Only the installation step can access its signed packages and public key.
+Remove the fallback once both package versions are available on ARM64.
+
 The optional [API performance comparison](loadtests/README.md) runs locally when needed. It
 preserves every sample and reports inconsistent evidence as inconclusive. Performance benchmarks
 and browser-budget reports are not part of automated CI.

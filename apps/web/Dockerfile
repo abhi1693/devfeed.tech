@@ -25,13 +25,16 @@ COPY scripts/ci scripts/ci
 RUN --mount=type=cache,target=/app/apps/web/.next/cache,sharing=locked \
     mkdir -p apps/web/public && npm run web:build
 
+FROM ${DOCKERHUB_PREFIX}alpine:3.24@sha256:71e9b7bae160ba167fa17414401b94cbcdaf3c32feeab9298bd794a2a0614c35 AS runtime-apks
+COPY scripts/ci/runtime-apks.sh /runtime-apks/setup.sh
+RUN sh /runtime-apks/setup.sh prepare node
+
 FROM ${DOCKERHUB_PREFIX}alpine:3.24@sha256:71e9b7bae160ba167fa17414401b94cbcdaf3c32feeab9298bd794a2a0614c35 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 # Copy only the runtime binary, so package managers and headers never enter a layer.
-RUN apk upgrade --no-cache \
-    && apk add --no-cache 'busybox>=1.37.0-r34' \
-        ca-certificates libatomic libstdc++ \
+RUN --mount=from=runtime-apks,source=/runtime-apks,target=/runtime-apks \
+    sh /runtime-apks/setup.sh install node ca-certificates libatomic libstdc++ \
     && addgroup -S -g 1000 node \
     && adduser -S -D -H -u 1000 -G node node
 COPY --from=builder /usr/local/bin/node /usr/local/bin/node

@@ -49,12 +49,15 @@ COPY scripts/ci/python-bootstrap.sh /usr/local/bin/devfeed-python-bootstrap
 RUN --mount=type=cache,target=/root/.cache/uv \
     sh /usr/local/bin/devfeed-python-bootstrap . --no-dev ${DEVFEED_PACKAGE_ARGS}
 
+FROM ${DOCKERHUB_PREFIX}alpine:3.24@sha256:71e9b7bae160ba167fa17414401b94cbcdaf3c32feeab9298bd794a2a0614c35 AS runtime-apks
+COPY scripts/ci/runtime-apks.sh /runtime-apks/setup.sh
+RUN sh /runtime-apks/setup.sh prepare python
+
 FROM python-base AS runtime
 # Apply published fixes newer than the pinned Python image's OS packages.
 # Require the libexpat fix for CVE-2026-77214, including when reusing build caches.
-RUN apk upgrade --no-cache \
-    && apk add --no-cache 'busybox>=1.37.0-r34' 'krb5-libs>=1.22.4-r0' 'sqlite-libs>=3.54.1-r1' \
-        cairo font-dejavu 'libexpat>=2.9.0-r0' \
+RUN --mount=from=runtime-apks,source=/runtime-apks,target=/runtime-apks \
+    sh /runtime-apks/setup.sh install python cairo font-dejavu 'libexpat>=2.9.0-r0' \
     && addgroup -S -g 10001 devfeed \
     && adduser -S -D -H -u 10001 -G devfeed devfeed
 COPY --from=builder /app/.venv /app/.venv
