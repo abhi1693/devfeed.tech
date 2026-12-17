@@ -3,7 +3,7 @@
  * Do not edit manually.
  * DevFeed Admin API
  * Private administration API. OIDC sessions and CSRF protection required.
- * OpenAPI spec version: 0.4.1
+ * OpenAPI spec version: 0.4.2
  */
 import type { EntryQualityDepth } from './entryQualityDepth';
 import type { EntryQualityPromotion } from './entryQualityPromotion';

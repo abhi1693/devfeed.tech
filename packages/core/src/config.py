@@ -249,6 +249,7 @@ class Settings(BaseSettings):
     cache_compress_writes: bool = False
     cache_max_bytes: int = Field(default=1_000_000, ge=1024, le=5_000_000)
     ai_enabled: bool = False
+    ai_article_prose_enabled: bool = True
     # Enable only after schema upgrade and draining every worker from the older release.
     published_article_refresh_enabled: bool = False
     ai_content_not_before: date | None = None

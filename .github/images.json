@@ -21,6 +21,7 @@
       },
       "paths": [
         "Dockerfile",
+        "scripts/ci/runtime-apks.sh",
         ".dockerignore",
         "pyproject.toml",
         "uv.lock",
@@ -45,6 +46,7 @@
       },
       "paths": [
         "Dockerfile",
+        "scripts/ci/runtime-apks.sh",
         ".dockerignore",
         "pyproject.toml",
         "uv.lock",
@@ -69,6 +71,7 @@
       },
       "paths": [
         "Dockerfile",
+        "scripts/ci/runtime-apks.sh",
         ".dockerignore",
         "pyproject.toml",
         "uv.lock",

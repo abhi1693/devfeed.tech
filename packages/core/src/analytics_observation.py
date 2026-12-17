@@ -46,6 +46,7 @@ def pipeline_policy_version(settings: Settings | None = None) -> str:
             name: getattr(settings, name)
             for name in (
                 "ai_enabled",
+                "ai_article_prose_enabled",
                 "full_automation",
                 "image_storage_enabled",
                 "image_public_url",

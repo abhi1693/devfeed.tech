@@ -90,11 +90,13 @@ class ArticlePresentation(Protocol):
     ai_description: str | None
 
 
-def presentation_blockers(article: ArticlePresentation) -> list[str]:
+def presentation_blockers(article: ArticlePresentation, *, require_prose: bool = True) -> list[str]:
     """Required fields are usable text; this does not certify semantic quality."""
     reasons = []
     if not identifying_title(article.ai_title or article.title):
         reasons.append("unidentifiable_title")
+    if not require_prose:
+        return reasons
     if not readable_presentation(article.ai_summary):
         reasons.append("missing_ai_summary")
     if not readable_presentation(article.ai_description):

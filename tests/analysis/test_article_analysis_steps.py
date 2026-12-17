@@ -458,3 +458,27 @@ def test_subjects_cannot_supply_a_missing_primary_or_bypass_the_source(monkeypat
     )
     assert result["outcome"] == "insufficient_evidence"
     assert result["subjects"] and not result["topics"]
+
+
+@pytest.mark.parametrize("product", ["devfeed", "hardwaredaily"])
+def test_publisher_text_skips_all_prose_and_ignores_legacy_checkpoints(monkeypatch, product):
+    from devfeed_core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "product", product)
+    monkeypatch.setattr(settings, "ai_article_prose_enabled", False)
+    previous = outputs()
+    steps = {}
+    while name := next_article_step(SOURCE, steps):
+        assert name not in {"identifying_title", "overview", "description"}
+        steps[name] = previous[name]
+    assert list(steps) == list(STEP_NAMES[:7])
+    for saved in [steps, previous]:
+        result = assemble_article_analysis(SOURCE, saved)
+        assert result.outcome == "ready" and result.topics[0].role == "primary"
+        assert result.ai_title is result.title_evidence is None
+        assert result.ai_description is result.ai_summary is None
+        validate_evidence(result, SOURCE, TAXONOMY)
+    source = {**SOURCE, "title": "v0.18.1"}
+    assert next_article_step(source, steps) is None
+    assert assemble_article_analysis(source, previous).outcome == "insufficient_evidence"

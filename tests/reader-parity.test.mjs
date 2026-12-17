@@ -238,7 +238,7 @@ async function execute(t, args = [], failures = [], runnerEnvironment = "self-ho
   const log = path.join(directory, "commands.jsonl");
   const summary = path.join(directory, "summary.md");
   await mkdir(bin);
-  for (const program of ["node", "npm", "npx"]) {
+  for (const program of ["node", "npm", "npx", "microsoft-edge"]) {
     await writeFile(
       path.join(bin, program),
       `#!${process.execPath}
@@ -307,10 +307,24 @@ test("isolated suites execute only their complete commands and required browser 
   }
 });
 
-test("hosted partner web installs both browsers using the runner system libraries", async (t) => {
-  const result = await execute(t, ["partner-web"], [], "github-hosted");
+test("hosted suites reuse working Edge and still run every browser check", async (t) => {
+  for (const suite of ["partner-web", "edge", "partner-edge"]) {
+    const result = await execute(t, [suite], [], "github-hosted");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.commands, [
+      command("microsoft-edge", "--version"),
+      command("npx", "--no-install", "--ignore-scripts", "playwright", "install", "chromium"),
+      ...suites[suite],
+    ]);
+  }
+});
+
+test("hosted partner web installs Edge when the runner copy fails", async (t) => {
+  const probe = command("microsoft-edge", "--version");
+  const result = await execute(t, ["partner-web"], [probe], "github-hosted");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.commands, [
+    probe,
     command(
       "npx",
       "--no-install",

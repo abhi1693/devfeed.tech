@@ -84,6 +84,13 @@ Admins manage articles and
 sources in their resource lists. The historical Overview, pipeline boards, and search
 analytics dashboard have been retired.
 
+Set `DEVFEED_AI_ARTICLE_PROSE_ENABLED=false` across the application and workers
+to keep publisher headlines and summaries while retaining AI classification,
+topics and tags. New analyses and retries skip title rewriting, overviews and
+search descriptions. Articles still need an identifying title and a usable
+summary to publish. Existing publications keep their text until refreshed.
+The setting defaults to `true` for existing installations.
+
 Published article retries preserve the current approval while a private replacement
 is prepared. See [maintenance rollout and recovery review](dev/published-article-maintenance.md)
 before enabling this gated worker feature.
@@ -92,6 +99,12 @@ Container and CI runtimes use Node.js 26.12.1 and uv 0.13.5. Python images retai
 line at patch 3.12.15 on Alpine 3.24. Base images are pinned by verified multi-platform digests; the
 minimal Node runtimes install libatomic and libstdc++ and execute a native-module loading check
 during the build. Native ARM64 image smoke checks remain required in CI.
+
+Runtime builds prefer signed Alpine 3.24 packages. While ARM64 mirrors lag the security
+updates, an isolated build stage can rebuild BusyBox and SQLite from the pinned Alpine
+recipes in `scripts/ci/runtime-apks.sh`. The stage verifies the recipe archive and upstream
+source hashes. Only the installation step can access its signed packages and public key.
+Remove the fallback once both package versions are available on ARM64.
 
 The optional [API performance comparison](loadtests/README.md) runs locally when needed. It
 preserves every sample and reports inconsistent evidence as inconclusive. Performance benchmarks

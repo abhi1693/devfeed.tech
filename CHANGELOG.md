@@ -2,6 +2,12 @@
 
 Application releases and Alembic schema revisions are separate identifiers.
 
+## 0.4.2 — 2026-12-17
+
+### Enhancements
+
+- Publishers’ original headlines and summaries can now be used without generating AI titles, summaries or search descriptions. Automatic topic matching, tagging and article classification remain available.
+
 ## 0.4.1 — 2026-12-15
 
 ### Fixes

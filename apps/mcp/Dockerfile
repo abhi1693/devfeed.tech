@@ -40,9 +40,14 @@ COPY scripts/ci/python-bootstrap.sh /usr/local/bin/devfeed-python-bootstrap
 RUN --mount=type=cache,target=/root/.cache/uv \
     sh /usr/local/bin/devfeed-python-bootstrap . --no-dev --package devfeed-mcp
 
+FROM ${DOCKERHUB_PREFIX}alpine:3.24@sha256:71e9b7bae160ba167fa17414401b94cbcdaf3c32feeab9298bd794a2a0614c35 AS runtime-apks
+COPY scripts/ci/runtime-apks.sh /runtime-apks/setup.sh
+RUN sh /runtime-apks/setup.sh prepare python
+
 FROM python-base AS runtime
 # Apply published fixes newer than the pinned Python image's OS packages.
-RUN apk upgrade --no-cache \
+RUN --mount=from=runtime-apks,source=/runtime-apks,target=/runtime-apks \
+    sh /runtime-apks/setup.sh install python \
     && addgroup -S -g 10001 devfeed \
     && adduser -S -D -H -u 10001 -G devfeed devfeed
 COPY --from=builder /app/.venv /app/.venv

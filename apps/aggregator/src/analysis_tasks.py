@@ -32,7 +32,9 @@ from devfeed_core.analysis import (
     validate_evidence,
 )
 from devfeed_core.article_analysis_steps import (
+    PROSE_STEPS,
     STEP_SPECS,
+    article_prose_enabled,
     article_step_feedback,
     article_step_spec,
     assemble_article_analysis,
@@ -391,6 +393,19 @@ class ArticleAnalysisService:
             if job is None:
                 logger.warning("article_analysis_lease_lost")
                 return None
+            if not article_prose_enabled():
+                job.steps = {
+                    **(job.steps or {}),
+                    **{
+                        name: {
+                            "status": "skipped",
+                            "reason": "article_prose_disabled",
+                            "prompt_version": STEP_SPECS[name].prompt_version,
+                            "attempts": 0,
+                        }
+                        for name in PROSE_STEPS
+                    },
+                }
             job.catalog_snapshot = taxonomy
             job.catalog_hash = snapshot_hash(taxonomy)
             attempt.number = job.attempts
@@ -531,7 +546,7 @@ class ArticleAnalysisService:
         # Each specialist proves its own exact context. Independent valid
         # outputs survive other task changes; dependent contexts (such as a
         # description's accepted overview) invalidate through their own hash.
-        if identifying_title(context.snapshot.get("title")):
+        if article_prose_enabled() and identifying_title(context.snapshot.get("title")):
             steps["identifying_title"] = {
                 "status": "skipped",
                 "prompt_version": STEP_SPECS["identifying_title"].prompt_version,
