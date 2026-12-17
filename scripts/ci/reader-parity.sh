@@ -102,7 +102,13 @@ partner_checks() {
 # Edge is available on Linux x86_64; these CI suites use the matching runner.
 case "$suite" in
   web|chrome|partner-chrome) browsers=(chromium) ;;
-  *) browsers=(chromium msedge) ;;
+  *)
+    browsers=(chromium msedge)
+    # Playwright removes the installed Edge before fetching its replacement.
+    if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]] && microsoft-edge --version >/dev/null 2>&1; then
+      browsers=(chromium)
+    fi
+    ;;
 esac
 # GitHub's Ubuntu runner image supplies the browser libraries. Refreshing all
 # apt repositories here makes even a preinstalled browser depend on their availability.
