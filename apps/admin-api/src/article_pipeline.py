@@ -96,6 +96,7 @@ from devfeed_core.article_processing_retry import (
     request_processing_retry,
     retry_readiness,
 )
+from devfeed_core.config import get_settings
 from devfeed_core.models import Article
 from devfeed_core.schemas import DatabaseText
 from devfeed_core.services import OperationConflict
@@ -192,6 +193,8 @@ def _detail(session: Session, article: Article) -> PipelineDetail:
             ("approval", "Editorial approval", {"not_approved"}),
         )
         for code, label, reasons in requirements:
+            if code in {"overview", "description"} and not get_settings().ai_article_prose_enabled:
+                continue
             missing = reasons.intersection(readiness.blockers)
             checks.append(
                 PipelineCheck(

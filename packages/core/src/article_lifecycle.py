@@ -212,7 +212,11 @@ def derive_processing_readiness(
         elif taxonomy is None or not analysis_catalog_current(analysis, taxonomy, snapshot):
             ai.status = "stale"
             groups["analysis"].append("current_catalog_required")
-    groups["analysis"].extend(presentation_blockers(article))
+    groups["analysis"].extend(
+        presentation_blockers(
+            article, require_prose=getattr(settings, "ai_article_prose_enabled", True)
+        )
+    )
     if (article.classification_provenance or {}).get("origin") == "manual" and groups["analysis"]:
         groups["analysis"].append("manual_analysis_review_required")
 

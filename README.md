@@ -84,6 +84,13 @@ Admins manage articles and
 sources in their resource lists. The historical Overview, pipeline boards, and search
 analytics dashboard have been retired.
 
+Set `DEVFEED_AI_ARTICLE_PROSE_ENABLED=false` across the application and workers
+to keep publisher headlines and summaries while retaining AI classification,
+topics and tags. New analyses and retries skip title rewriting, overviews and
+search descriptions. Articles still need an identifying title and a usable
+summary to publish. Existing publications keep their text until refreshed.
+The setting defaults to `true` for existing installations.
+
 Published article retries preserve the current approval while a private replacement
 is prepared. See [maintenance rollout and recovery review](dev/published-article-maintenance.md)
 before enabling this gated worker feature.

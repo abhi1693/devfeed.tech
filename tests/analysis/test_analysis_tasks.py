@@ -1239,3 +1239,21 @@ def test_subject_admission_rechecks_publisher_evidence_and_limits_site_updates(
             TOPIC_ID,
             "https://infrastructure.dev/",
         )
+
+
+def test_worker_skips_queued_prose_and_applies_classification(runtime, monkeypatch):
+    from devfeed_core.config import get_settings
+
+    article, job, _, _ = runtime
+    monkeypatch.setattr(get_settings(), "ai_article_prose_enabled", False)
+    job.steps = {"overview": {"status": "failed", "attempts": 2}}
+    analysis_tasks._analyze(job.id)
+    assert job.status == "succeeded" and job.outcome == "applied"
+    assert article.ai_summary is article.ai_description is article.ai_title is None
+    assert article.title == "Infrastructure automation" and article.summary.startswith(
+        "Infrastructure"
+    )
+    assert job.steps["topics"]["status"] == "succeeded"
+    for name in ("identifying_title", "overview", "description"):
+        assert job.steps[name]["status"] == "skipped"
+        assert job.steps[name]["attempts"] == 0

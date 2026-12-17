@@ -613,3 +613,14 @@ def test_image_completion_and_duplicate_claim_share_article_first_locks(database
         event.remove(engine, "before_cursor_execute", capture)
     with database() as session:
         assert session.get(Article, identifier).image_url.endswith("/cover.png")
+
+
+def test_publisher_text_can_publish_without_ai_prose_but_still_requires_evidence():
+    article, values = facts()
+    values["settings"].ai_article_prose_enabled = False
+    article.ai_summary = article.ai_description = None
+    assert derive_publication_readiness(article, **values).stage == "ready"
+    article.summary = ""
+    assert "missing_summary" in derive_publication_readiness(article, **values).blockers
+    article.title = "v1.0"
+    assert "unidentifiable_title" in derive_publication_readiness(article, **values).blockers

@@ -213,6 +213,18 @@ STEP_SPECS: dict[str, ArticleStepSpec] = {
     ),
 }
 STEP_NAMES = tuple(STEP_SPECS)
+PROSE_STEPS = ("identifying_title", "overview", "description")
+
+
+def article_prose_enabled() -> bool:
+    return get_settings().ai_article_prose_enabled
+
+
+def _active_steps() -> tuple[str, ...]:
+    # Filter before looking up checkpoints, including retries queued before a policy change.
+    if article_prose_enabled():
+        return STEP_NAMES
+    return tuple(name for name in STEP_NAMES if name not in PROSE_STEPS)
 
 
 def _source_context(
@@ -480,7 +492,7 @@ def next_article_step(
         or page_kind.get("page_kind") != "article"
     ):
         return None
-    for name in STEP_NAMES[2:]:
+    for name in _active_steps()[2:]:
         if name == "identifying_title" and identifying_title(
             cast(str | None, snapshot.get("title"))
         ):
@@ -512,7 +524,7 @@ def assemble_article_analysis(
     complete = True
     evaluated_topics = False
     reasons = []
-    for name in STEP_NAMES:
+    for name in _active_steps():
         if name == "identifying_title" and identifying_title(
             cast(str | None, snapshot.get("title"))
         ):
@@ -549,6 +561,11 @@ def assemble_article_analysis(
         ):
             complete = False
             break
+    if not article_prose_enabled() and not identifying_title(
+        cast(str | None, snapshot.get("title"))
+    ):
+        # A bare version cannot be repaired by retrying classification.
+        complete = False
     result = AnalysisResult.model_validate(
         {**fields, "outcome": "ready" if complete else "insufficient_evidence", "reasons": reasons}
     )

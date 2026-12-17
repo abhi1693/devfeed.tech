@@ -188,6 +188,8 @@ class AnalysisResult(Classifications):
             and self.page_kind == "article"
             and self.developer_relevance == "relevant"
         ):
+            if not get_settings().ai_article_prose_enabled:
+                return self
             for name in ("ai_summary", "ai_description"):
                 if not readable_presentation(getattr(self, name)):
                     raise InferenceValidationError(
@@ -1472,8 +1474,13 @@ def classify_manually(
         and generation.get("input_hash") == digest
         and isinstance(generation.get("analysis_id"), str)
         and generation["analysis_id"]
-        and readable_presentation(article.ai_summary)
-        and readable_presentation(article.ai_description)
+        and (
+            not get_settings().ai_article_prose_enabled
+            or (
+                readable_presentation(article.ai_summary)
+                and readable_presentation(article.ai_description)
+            )
+        )
         else None
     )
     assigned = replace_classifications(session, article, body, origin="manual")
