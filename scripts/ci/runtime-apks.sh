@@ -26,7 +26,7 @@ fi
 revision=6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c
 digest=d8cef8fcaf10ce4c3f1138b020a4bd9de9ef8dc8adcefceff1f98f9edda28e65
 apk add --update-cache alpine-sdk curl perl linux-headers openssl-dev utmps-dev utmps-static zip readline-dev
-curl -fsSL --retry 3 "https://codeload.github.com/alpinelinux/aports/tar.gz/$revision" -o /tmp/aports.tgz
+curl --proto '=https' -fsS --retry 3 "https://codeload.github.com/alpinelinux/aports/tar.gz/$revision" -o /tmp/aports.tgz
 echo "$digest  /tmp/aports.tgz" | sha256sum -c -
 adduser -D -G abuild builder
 cd /home/builder
